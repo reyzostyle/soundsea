@@ -6,6 +6,7 @@ import { formatTime } from "@/lib/format";
 import { downscaleToDataUrl } from "@/lib/image";
 import { useSquareCover } from "@/lib/useSquareCover";
 import { CheckIcon, MusicIcon, PencilIcon, PlayIcon, ShareIcon, ShuffleIcon, XIcon } from "./Icons";
+import { ui } from "@/lib/ui";
 
 type Props = {
   playlist: Playlist;
@@ -54,13 +55,13 @@ export default function PlaylistHeader({ playlist, tracks, onPlay, onShuffle, on
     e.target.value = "";
   };
 
-  const roundBtn = "flex h-10 w-10 items-center justify-center rounded-full transition-colors";
+  const roundBtn = "flex h-11 w-11 items-center justify-center rounded-full transition-colors";
 
   return (
     <div className="mb-5">
       {/* Spotify-style banner: the square cover sits sharp on a blurred fill of
           itself; the bottom fades into the page. */}
-      <div className="relative -mx-4 h-56 overflow-hidden sm:h-64 md:-mx-8">
+      <div className="relative -mx-4 h-56 overflow-hidden sm:mx-0 sm:mt-6 sm:h-64 sm:rounded-xl md:mt-10">
         {cover ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -130,14 +131,14 @@ export default function PlaylistHeader({ playlist, tracks, onPlay, onShuffle, on
         <button
           onClick={onPlay}
           disabled={empty}
-          className="flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-on-brand transition duration-150 enabled:hover:bg-brand-hover enabled:active:scale-[0.97] disabled:opacity-40"
+          className={ui.btnPrimary}
         >
           <PlayIcon className="h-4 w-4" /> Play
         </button>
         <button
           onClick={onShuffle}
           disabled={empty}
-          className="flex items-center gap-2 rounded-full border border-line px-5 py-2.5 text-sm font-semibold text-ink transition duration-150 enabled:hover:bg-elevated enabled:active:scale-[0.97] disabled:opacity-40"
+          className={ui.btnSecondary}
         >
           <ShuffleIcon className="h-4 w-4" /> Shuffle
         </button>

@@ -9,6 +9,8 @@ import FadeControl from "./FadeControl";
 import Slider from "./Slider";
 import { PlaybackOptions } from "@/lib/api";
 import { OfflineState } from "@/lib/offline";
+import { PageHeader, Segmented } from "./ui";
+import { ui } from "@/lib/ui";
 
 type Props = {
   playbackOpts: PlaybackOptions;
@@ -46,39 +48,31 @@ export default function SettingsPanel({ playbackOpts, onPlaybackOpts, offline }:
   const { user } = useAuth();
 
   return (
-    <div className="mx-auto w-full max-w-2xl">
-      <h1 className="mb-6 text-2xl font-bold tracking-tight">Settings</h1>
+    <div className={ui.page}>
+      <PageHeader title="Settings" />
 
       <div className="border-b border-line">
         <section className="pb-6">{user ? <ProfileEditor /> : <AuthButton />}</section>
 
         <Row title="Theme" align="end">
-          {/* the knob slides between the two, rather than blinking from one to the other */}
-          <div className="relative flex w-fit rounded-full bg-elevated p-1">
-            <span
-              className="absolute inset-y-1 w-[calc(50%-0.25rem)] rounded-full bg-app transition-transform duration-300 ease-out"
-              style={{ transform: `translateX(${theme === "dark" ? "100%" : "0%"})` }}
-            />
-            {(["light", "dark"] as const).map((t) => (
-              <button
-                key={t}
-                onClick={() => setTheme(t)}
-                className={`relative z-10 flex w-24 items-center justify-center gap-1.5 rounded-full py-1.5 text-sm font-medium transition-colors ${
-                  theme === t ? "text-ink" : "text-muted hover:text-ink"
-                }`}
-              >
-                {t === "light" ? <SunIcon className="h-4 w-4" /> : <MoonIcon className="h-4 w-4" />}
-                {t === "light" ? "Light" : "Dark"}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            value={theme}
+            onChange={setTheme}
+            options={[
+              { value: "light", label: "Light", icon: <SunIcon className="h-4 w-4" /> },
+              { value: "dark", label: "Dark", icon: <MoonIcon className="h-4 w-4" /> },
+            ]}
+          />
         </Row>
 
         <Row title="Fade" hint="One track eases out as the next eases in. Drag out from the middle.">
-          <FadeControl value={playbackOpts.fade} onChange={(fade) => onPlaybackOpts({ ...playbackOpts, fade })} />
-          <p className="mt-2 text-xs text-muted tabular-nums">
-            {playbackOpts.fade ? `${playbackOpts.fade.toFixed(1)} s at each end` : "Off"}
-          </p>
+          <div className="flex flex-col gap-2">
+            <span className="flex items-baseline justify-between text-sm">
+              <span className="font-medium text-ink">Length</span>
+              <span className="text-muted tabular-nums">{playbackOpts.fade ? `${playbackOpts.fade.toFixed(1)} s` : "Off"}</span>
+            </span>
+            <FadeControl value={playbackOpts.fade} onChange={(fade) => onPlaybackOpts({ ...playbackOpts, fade })} />
+          </div>
         </Row>
 
         <Row title="Gap" hint="Silence after a track, before the next one starts.">
@@ -129,7 +123,7 @@ export default function SettingsPanel({ playbackOpts, onPlaybackOpts, offline }:
             href="https://discord.gg/VPQ3xncf5Q"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-10 items-center rounded-full border border-line px-5 text-sm font-medium text-ink transition-colors hover:bg-elevated"
+            className={ui.btnSecondary}
           >
             Open Discord
           </a>

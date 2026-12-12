@@ -35,6 +35,8 @@ import Studio from "@/components/Studio";
 import Discover from "@/components/Discover";
 import NowPlaying from "@/components/NowPlaying";
 import { MenuIcon } from "@/components/Icons";
+import { PageHeader } from "@/components/ui";
+import { ui } from "@/lib/ui";
 
 export default function Home() {
   const { user, ready: authReady, configured: authConfigured } = useAuth();
@@ -757,6 +759,7 @@ export default function Home() {
               onScroll={rememberScroll}
               className="anim-view flex-1 overflow-y-auto overscroll-contain px-4 pb-6 md:px-8"
             >
+              <div className={ui.page}>
               <PlaylistHeader
                 playlist={viewPlaylist}
                 tracks={viewTracks}
@@ -781,28 +784,32 @@ export default function Home() {
                 onRemove={(trackId) => removeFromPlaylist(viewPlaylist.id, trackId)}
                 onReorder={(ids) => reorderPlaylistTracks(viewPlaylist.id, ids)}
               />
+              </div>
             </div>
           ) : (
             <div key="library" className="anim-view flex min-h-0 flex-1 flex-col">
               {/* library: pinned download field + title, list scrolls below */}
-              <div className="shrink-0 px-4 pt-5 md:px-8 md:pt-8">
-                <DownloadForm downloading={downloading} error={downloadError} onDownload={handleDownload} />
-                <div className="mt-6 mb-3 flex items-baseline justify-between gap-3">
-                  <h1 className="flex items-center gap-2.5 truncate text-2xl font-bold tracking-tight">
-                    Library
-                    {!offline.online && (
-                      <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-medium tracking-normal text-muted">
-                        Offline
-                      </span>
-                    )}
-                  </h1>
-                  <span className="shrink-0 text-sm text-muted tabular-nums">
-                    {viewTracks.length} {viewTracks.length === 1 ? "track" : "tracks"}
-                  </span>
+              <div className="shrink-0 px-4 pt-6 md:px-8 md:pt-10">
+                <div className={`${ui.page} pb-3`}>
+                  <PageHeader
+                    title={
+                      <>
+                        Library
+                        {!offline.online && (
+                          <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-medium tracking-normal text-muted">
+                            Offline
+                          </span>
+                        )}
+                      </>
+                    }
+                    aside={`${viewTracks.length} ${viewTracks.length === 1 ? "track" : "tracks"}`}
+                  />
+                  <DownloadForm downloading={downloading} error={downloadError} onDownload={handleDownload} />
                 </div>
               </div>
 
               <div ref={scrollRef} onScroll={rememberScroll} className="flex-1 overflow-y-auto overscroll-contain px-4 pb-6 md:px-8">
+                <div className={ui.page}>
                 <TrackList
                   tracks={viewTracks}
                   emptyHint={
@@ -823,6 +830,7 @@ export default function Home() {
                   onSetPublic={user ? setTrackPublic : undefined}
                   onRemove={(trackId) => deleteTrack(trackId)}
                 />
+                </div>
               </div>
             </div>
           )}

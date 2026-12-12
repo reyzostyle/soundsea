@@ -2,6 +2,7 @@
 
 import { useAuth } from "@/contexts/AuthContext";
 import { GoogleIcon, LogOutIcon } from "./Icons";
+import { ui } from "@/lib/ui";
 
 export default function AuthButton() {
   const { configured, ready, user, profile, signInWithGoogle, signOut } = useAuth();
@@ -12,7 +13,7 @@ export default function AuthButton() {
   }
 
   if (!ready) {
-    return <div className="h-9 animate-pulse rounded-md bg-elevated" />;
+    return <div className="h-11 animate-pulse rounded-full bg-elevated" />;
   }
 
   if (user) {
@@ -48,7 +49,7 @@ export default function AuthButton() {
     <div>
       <button
         onClick={signInWithGoogle}
-        className="flex w-full items-center justify-center gap-2 rounded-md border border-line bg-app px-3 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-elevated"
+        className={`w-full ${ui.btnSecondary}`}
       >
         <GoogleIcon className="h-4 w-4" />
         Continue with Google

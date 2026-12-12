@@ -7,6 +7,8 @@ import { formatTime } from "@/lib/format";
 import { downloadFileUrl } from "@/lib/api";
 import TrackCover from "./TrackCover";
 import ConfirmDialog from "./ConfirmDialog";
+import { EmptyState } from "./ui";
+import { ui } from "@/lib/ui";
 import {
   ChevronUpIcon,
   DownloadIcon,
@@ -237,10 +239,7 @@ export default function TrackList({
 
   if (tracks.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
-        <MusicIcon className="h-8 w-8 text-muted/60" />
-        <p className="max-w-xs text-sm leading-relaxed text-balance text-muted">{emptyHint}</p>
-      </div>
+      <EmptyState>{emptyHint}</EmptyState>
     );
   }
 
@@ -267,7 +266,7 @@ export default function TrackList({
               style={drag ? { transform: `translateY(${isDragged ? drag.dy : rowShift(index)}px)` } : undefined}
             >
               <div
-                className={`group flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-elevated/60 ${unavailableIds?.has(t.id) ? "opacity-40" : ""}`}
+                className={`cursor-pointer ${ui.row} ${unavailableIds?.has(t.id) ? "opacity-40" : ""}`}
                 onClick={() => (isCurrent ? onTogglePlay() : onPlay(t.id))}
               >
                 {canDrag && (

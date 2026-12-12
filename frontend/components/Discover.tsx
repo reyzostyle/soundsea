@@ -6,7 +6,9 @@ import { audioUrl } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { PublicTrack, fetchPublicLibrary } from "@/lib/cloud";
 import TrackCover from "./TrackCover";
-import { CheckIcon, MusicIcon, PauseIcon, PlayIcon, PlusIcon, SearchIcon, Spinner } from "./Icons";
+import { CheckIcon, PauseIcon, PlayIcon, PlusIcon, SearchIcon, Spinner } from "./Icons";
+import { EmptyState, PageHeader, Segmented } from "./ui";
+import { ui } from "@/lib/ui";
 
 type Props = {
   myTracks: Track[];
@@ -89,38 +91,29 @@ export default function Discover({ myTracks, myUserId, onAdd, onPreviewStart, ma
     owned.add(t.id);
   }
 
-  const tab = (value: "popular" | "new", label: string) => (
-    <button
-      onClick={() => setSort(value)}
-      className={`relative z-10 w-24 rounded-full py-1.5 text-sm font-medium transition-colors ${
-        sort === value ? "text-ink" : "text-muted hover:text-ink"
-      }`}
-    >
-      {label}
-    </button>
-  );
 
   return (
-    <div className="mx-auto w-full max-w-3xl">
-      <h1 className="text-2xl font-bold tracking-tight">Discover</h1>
-      <p className="mt-1 mb-5 text-sm text-muted">Tracks people shared. Add one to your library in a tap.</p>
+    <div className={ui.page}>
+      <PageHeader title="Discover" subtitle="Tracks people shared. Add one to your library in a tap." />
 
-      <div className="mb-3 flex h-11 items-center gap-2 rounded-full border border-line bg-panel px-4 focus-within:border-accent">
+      <div className={`mb-3 ${ui.field}`}>
         <SearchIcon className="h-4 w-4 shrink-0 text-muted" />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search shared tracks"
-          className="h-full min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted/70"
+          className={ui.fieldInput}
         />
       </div>
-      <div className="relative mb-4 flex w-fit rounded-full bg-elevated/60 p-1">
-        <span
-          className="absolute inset-y-1 w-[calc(50%-0.25rem)] rounded-full bg-elevated transition-transform duration-300 ease-out"
-          style={{ transform: `translateX(${sort === "new" ? "100%" : "0%"})` }}
+      <div className="mb-4">
+        <Segmented
+          value={sort}
+          onChange={setSort}
+          options={[
+            { value: "popular", label: "Popular" },
+            { value: "new", label: "New" },
+          ]}
         />
-        {tab("popular", "Popular")}
-        {tab("new", "New")}
       </div>
 
       {items === null ? (
@@ -130,12 +123,7 @@ export default function Discover({ myTracks, myUserId, onAdd, onPreviewStart, ma
       ) : error ? (
         <p className="py-16 text-center text-sm text-muted">{error}</p>
       ) : items.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
-          <MusicIcon className="h-8 w-8 text-muted/60" />
-          <p className="max-w-xs text-sm leading-relaxed text-balance text-muted">
-            {query ? `Nothing shared matches “${query}”.` : "Nothing here yet. Publish a track from its menu."}
-          </p>
-        </div>
+        <EmptyState>{query ? `Nothing shared matches “${query}”.` : "Nothing here yet. Publish a track from its menu."}</EmptyState>
       ) : (
         <ul className="-mx-3">
           {items.map((t) => {
@@ -144,7 +132,7 @@ export default function Discover({ myTracks, myUserId, onAdd, onPreviewStart, ma
             const mine = t.user_id === myUserId;
             const cover = { id: t.id, title: t.title, filename: t.filename, duration: t.duration, thumbnail: t.thumbnail, addedAt: 0 };
             return (
-              <li key={t.id} className="group flex items-center gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-elevated/60">
+              <li key={t.id} className={ui.row}>
                 <button
                   onClick={() => togglePreview(t)}
                   className="relative h-12 w-12 shrink-0 overflow-hidden rounded-md"

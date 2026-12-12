@@ -18,6 +18,8 @@ import TrackCover from "./TrackCover";
 import ConfirmDialog from "./ConfirmDialog";
 import Slider from "./Slider";
 import { CheckIcon, ChevronUpIcon, PauseIcon, PlayIcon, SearchIcon, SlidersIcon, Spinner } from "./Icons";
+import { EmptyState, PageHeader } from "./ui";
+import { ui } from "@/lib/ui";
 
 type Props = {
   tracks: Track[];
@@ -47,20 +49,27 @@ export default function Studio({ tracks, trackId, onSelect, onSaved, onReplaced,
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl">
-      <div className="mb-5 flex items-center gap-2">
-        {track && (
-          <button
-            onClick={leave}
-            className="-ml-2 rounded-full p-2 text-muted transition-colors hover:bg-elevated hover:text-ink"
-            aria-label="Back to track list"
-            title="Back"
-          >
-            <ChevronUpIcon className="h-5 w-5 -rotate-90" />
-          </button>
-        )}
-        <h1 className="text-2xl font-bold tracking-tight">Studio</h1>
-      </div>
+    <div className={ui.page}>
+      <PageHeader
+        title="Studio"
+        subtitle={
+          track || !tracks.length
+            ? undefined
+            : "Pick a track to trim, speed up, slow down or add bass. Tap the cover to hear it first. Your original stays as it is."
+        }
+        before={
+          track && (
+            <button
+              onClick={leave}
+              className="-ml-2 rounded-full p-2 text-muted transition-colors hover:bg-elevated hover:text-ink"
+              aria-label="Back to track list"
+              title="Back"
+            >
+              <ChevronUpIcon className="h-5 w-5 -rotate-90" />
+            </button>
+          )
+        }
+      />
       {track ? (
         <Editor
           key={track.id}
@@ -146,21 +155,18 @@ function TrackPicker({
   }, [tracks, query]);
 
   if (!tracks.length) {
-    return <p className="py-16 text-center text-sm text-muted">Download a track first, then come back to edit it here.</p>;
+    return <EmptyState>Download a track first, then come back to edit it here.</EmptyState>;
   }
 
   return (
     <>
-      <p className="mb-4 max-w-md text-sm leading-relaxed text-balance text-muted">
-        Pick a track to trim, speed up, slow down or add bass. Tap the cover to hear it first. Your original stays as it is.
-      </p>
-      <div className="mb-3 flex h-11 items-center gap-2 rounded-full border border-line bg-panel px-4 focus-within:border-accent">
+      <div className={`mb-3 ${ui.field}`}>
         <SearchIcon className="h-4 w-4 shrink-0 text-muted" />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search your library"
-          className="h-full min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted/70"
+          className={ui.fieldInput}
         />
       </div>
       <ul className="-mx-3">
@@ -173,7 +179,7 @@ function TrackPicker({
               tabIndex={0}
               onClick={() => onSelect(t.id)}
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelect(t.id))}
-              className="group flex cursor-pointer items-center gap-3 rounded-md px-3 py-2.5 transition-colors hover:bg-elevated/60"
+              className={`cursor-pointer ${ui.row}`}
             >
               <button
                 onClick={(e) => {
@@ -445,14 +451,14 @@ function Editor({
       <div className="flex items-center gap-3">
         <button
           onClick={togglePreview}
-          className="flex h-11 items-center gap-2 rounded-full bg-brand px-5 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover"
+          className={ui.btnPrimary}
         >
           {playing ? <PauseIcon className="h-4 w-4" /> : <PlayIcon className="h-4 w-4" />}
           {playing ? "Stop" : "Preview"}
         </button>
         <button
           onClick={() => update({ start: 0, end: buffer.duration, speed: 1, bass: 0, reverb: 0, fadeIn: 0, fadeOut: 0 }, true)}
-          className="h-11 rounded-full border border-line px-5 text-sm font-medium text-ink transition-colors hover:bg-elevated"
+          className={ui.btnSecondary}
         >
           Reset
         </button>
@@ -468,7 +474,7 @@ function Editor({
         <button
           onClick={() => save("new")}
           disabled={!!saving}
-          className="flex h-11 items-center justify-center gap-2 rounded-full bg-brand px-6 text-sm font-semibold text-on-brand transition-colors enabled:hover:bg-brand-hover disabled:opacity-60"
+          className={ui.btnPrimary}
         >
           {saving === "new" ? <Spinner className="h-4 w-4" /> : <SlidersIcon className="h-4 w-4" />}
           {saving === "new" ? "Rendering" : "Save as new track"}
@@ -476,7 +482,7 @@ function Editor({
         <button
           onClick={() => save("replace")}
           disabled={!!saving}
-          className="flex h-11 items-center justify-center gap-2 rounded-full border border-line px-6 text-sm font-medium text-ink transition-colors enabled:hover:bg-elevated disabled:opacity-60"
+          className={ui.btnSecondary}
         >
           {saving === "replace" && <Spinner className="h-4 w-4" />}
           {saving === "replace" ? "Rendering" : "Save over this track"}

@@ -29,7 +29,7 @@ export default function DownloadForm({ downloading, error, onDownload }: Props) 
   return (
     <form onSubmit={submit}>
       {/* One pill: the field fills it, the clear and download buttons sit inside on the right */}
-      <div className="flex h-12 items-center gap-1 rounded-full border border-line bg-panel pr-1 transition-colors focus-within:border-accent">
+      <div className="flex h-11 items-center gap-1 rounded-full border border-line bg-panel pr-1 transition-colors focus-within:border-accent">
         <input
           ref={inputRef}
           type="url"
@@ -37,7 +37,7 @@ export default function DownloadForm({ downloading, error, onDownload }: Props) 
           onChange={(e) => setUrl(e.target.value)}
           placeholder="Paste a YouTube or TikTok link"
           disabled={downloading}
-          className="h-full min-w-0 flex-1 rounded-l-full bg-transparent pl-5 text-sm text-ink outline-none placeholder:text-muted/70 disabled:opacity-60"
+          className="h-full min-w-0 flex-1 rounded-l-full bg-transparent pl-4 text-sm text-ink outline-none placeholder:text-muted/70 disabled:opacity-60"
         />
         {url && !downloading && (
           <button
@@ -54,7 +54,7 @@ export default function DownloadForm({ downloading, error, onDownload }: Props) 
           type="submit"
           disabled={downloading || !url.trim()}
           aria-label="Download"
-          className="flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-full bg-brand text-sm font-semibold text-on-brand transition-colors enabled:hover:bg-brand-hover disabled:opacity-50 sm:w-auto sm:px-4"
+          className="flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-full bg-brand text-sm font-semibold text-on-brand transition-colors enabled:hover:bg-brand-hover disabled:opacity-50 sm:w-auto sm:px-4"
         >
           {downloading ? <Spinner className="h-5 w-5" /> : <DownloadIcon className="h-5 w-5" />}
           <span className="hidden sm:inline">{downloading ? "Downloading" : "Download"}</span>
