@@ -692,7 +692,6 @@ export default function Home() {
       </header>
 
       <div className="relative flex min-h-0 flex-1">
-      <div aria-hidden className="sea-lines pointer-events-none absolute inset-0" />
       <div className="relative mx-auto flex min-h-0 w-full max-w-6xl flex-1">
         <Sidebar
           playlists={playlists}

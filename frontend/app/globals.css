@@ -153,20 +153,6 @@ body {
     border-color 0.25s ease !important;
 }
 
-/* The sea behind everything: a line-drawn great wave, foam curls on the left and a fan
-   of lines sweeping right (public/sea-wave.webp, the lines kept as alpha only). Used as a
-   mask, so it takes the text color and re-themes with light and dark. Pinned to the
-   bottom left so the crest stays in view on narrow phone screens. Faint on purpose. */
-.sea-lines {
-  background-color: var(--c-ink);
-  -webkit-mask: url(/sea-wave.webp) 12% 100% / cover no-repeat;
-  mask: url(/sea-wave.webp) 12% 100% / cover no-repeat;
-  opacity: 0.11;
-}
-[data-theme="light"] .sea-lines {
-  opacity: 0.09;
-}
-
 /* Film grain over the whole app: the raw, slightly dirty texture of the edits this
    music comes from. Static SVG noise, far below the threshold of getting in the way. */
 .grain {
