@@ -404,8 +404,20 @@ export default function Home() {
         })
         .catch(() => {});
     }
-    ms.setActionHandler("play", () => togglePlay());
-    ms.setActionHandler("pause", () => togglePlay());
+    // play and pause must not toggle: when headphones disconnect the OS pauses the
+    // element itself and then sends "pause", which a toggle would turn back into play
+    // (music suddenly coming out of the phone speaker)
+    ms.setActionHandler("play", () => {
+      audioRef.current?.play().catch(() => {});
+    });
+    ms.setActionHandler("pause", () => {
+      audioRef.current?.pause();
+    });
+    try {
+      ms.setActionHandler("stop", () => {
+        audioRef.current?.pause();
+      });
+    } catch {}
     ms.setActionHandler("previoustrack", () => goPrev());
     ms.setActionHandler("nexttrack", () => goNext(false));
     ms.setActionHandler("seekto", (d) => {
@@ -423,13 +435,13 @@ export default function Home() {
     }
     return () => {
       artworkStale = true;
-      for (const action of ["play", "pause", "previoustrack", "nexttrack", "seekto"] as const) {
+      for (const action of ["play", "pause", "stop", "previoustrack", "nexttrack", "seekto"] as const) {
         try {
           ms.setActionHandler(action, null);
         } catch {}
       }
     };
-  }, [currentTrack, togglePlay, goPrev, goNext]);
+  }, [currentTrack, goPrev, goNext]);
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
