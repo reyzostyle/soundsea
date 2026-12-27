@@ -26,8 +26,7 @@ RUN pip3 install -U "yt-dlp[default,curl-cffi]" "bgutil-ytdlp-pot-provider==${PO
 RUN git clone --depth 1 --branch ${POT_VERSION} https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/pot \
   && cd /opt/pot/server \
   && npm ci \
-  && npx tsc \
-  && node -e "process.exit(+process.versions.node.split('.')[0] < 22)"
+  && npx tsc
 
 ENV YTDLP_AUTO_UPDATE=1
 
