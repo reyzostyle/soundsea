@@ -244,10 +244,10 @@ function attempts(site, cookiesFile) {
   return [["--format", "bestaudio[format_id!*=preview]/best[format_id!*=preview]"], []];
 }
 
-// no other client will change these answers
+// asking another way will not change these answers (YouTube also says "unavailable" to
+// clients it dislikes, so that one is not here)
 const FINAL = [
   [/private video|video is private|account is private|this post is private/i, "That video is private."],
-  [/video unavailable|has been removed|no longer available|been terminated|HTTP Error 404|not available, status code 10[02]/i, "That video is gone or isn't available."],
   [/does not pass filter|live event will begin|premieres in|is live|live stream/i, "That's a live stream. Try again when it's over."],
   [/DRM/i, "That track is copy protected and can't be added."],
 ];
@@ -258,6 +258,7 @@ const SOFT = [
   [/IP address is blocked|not available in your (?:country|region)|geo.?restrict/i, "That video isn't available in the server's region."],
   [/log into an account|login required|requiring login|do not have permission/i, "That post is only visible when signed in."],
   [/format_id!\*=preview|Requested format is not available/i, "Only a short preview of that track is public."],
+  [/video unavailable|has been removed|no longer available|been terminated|this video is not available|HTTP Error 404|not available, status code 10[02]/i, "That video is gone or isn't available."],
 ];
 const say = (table, stderr) => (table.find(([re]) => re.test(stderr)) || [])[1];
 
@@ -280,8 +281,10 @@ function ffmpeg(args) {
 // the quiet and loud parts of the song as they were made. This used to run inside
 // yt-dlp, where it also hit its repair passes and broke SoundCloud and some TikToks.
 async function toMp3(input, output) {
-  const m = await ffmpeg(["-i", input, "-map", "0:a:0", "-af", "ebur128=framelog=quiet", "-f", "null", "-"]);
-  if (!m.ok) return /matches no streams/i.test(m.err) ? "silent" : "failed";
+  const m = await ffmpeg(["-i", input, "-map", "0:a:0", "-af", "ebur128=framelog=verbose", "-f", "null", "-"]);
+  if (/matches no streams/i.test(m.err)) return "silent";
+  // measuring is a nicety: when it fails the song still goes in, just not evened out
+  if (!m.ok) console.error(`measuring failed: ${m.err.slice(-300)}`);
   const loudness = parseFloat((/I:\s+(-?[\d.]+) LUFS(?![\s\S]*I:\s+-?[\d.]+ LUFS)/.exec(m.err) || [])[1]);
   const gain = Number.isFinite(loudness) && loudness > -60 ? Math.min(20, -14 - loudness) : 0;
   const { ok, err } = await ffmpeg([
@@ -295,6 +298,7 @@ async function toMp3(input, output) {
 
 async function fetchAudio({ site, url }, dir, cookiesFile) {
   let last = "";
+  let seen = "";
   for (const [i, extra] of attempts(site, cookiesFile).entries()) {
     const id = crypto.randomBytes(8).toString("hex");
     const base = [
@@ -328,12 +332,13 @@ async function fetchAudio({ site, url }, dir, cookiesFile) {
     console.error(`attempt ${i + 1} failed (code ${r.code}) for ${url}\n${last.slice(-1500)}`);
     // leftovers of a download that died half way
     for (const f of fs.readdirSync(dir)) if (f.startsWith(id)) fs.rm(path.join(dir, f), () => {});
+    seen += last;
     const final = say(FINAL, last);
     if (final) throw new UserError(final, 422);
     if (r.timedOut) break;
   }
-  const err = new UserError(say(SOFT, last) || "Couldn't get the sound from that link. Try again in a minute.", 502);
-  err.detail = last.split("\n").filter((l) => l.includes("ERROR")).pop() || last.slice(-300);
+  const err = new UserError(say(SOFT, seen) || "Couldn't get the sound from that link. Try again in a minute.", 502);
+  err.detail = seen.split("\n").filter((l) => l.startsWith("ERROR")).map((l) => l.slice(0, 160)).join(" | ") || last.slice(-300);
   throw err;
 }
 

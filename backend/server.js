@@ -120,7 +120,7 @@ app.post("/api/download", async (req, res) => {
     if (!(e instanceof UserError)) console.error(e);
     res.status(e.status || 500).json({
       error: e instanceof UserError ? e.message : "Something broke on our side. Try again.",
-      ...(e.detail ? { detail: e.detail.slice(0, 400) } : {}),
+      ...(e.detail ? { detail: e.detail.slice(0, 900) } : {}),
     });
   }
 });
