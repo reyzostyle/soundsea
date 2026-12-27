@@ -27,8 +27,8 @@ void main() {
   float at = min(15.0, abs(a.x) * 15.0);
   float level = 0.0;
   for (int i = 0; i < 16; i++) level += bands[i] * max(0.0, 1.0 - abs(at - float(i)));
-  // the song rolls in from under the moon
-  y += level * (0.34 + 0.2 * sin(z * 2.6 + t * 5.0)) + beat * 0.12 * sin(z * 3.2 + t * 7.0);
+  // the song rolls in from under the moon, and settles close by so the water never tears
+  y += min(1.0, z * z * 0.3 + 0.08) * (level * (0.34 + 0.2 * sin(z * 2.6 + t * 5.0)) + beat * 0.12 * sin(z * 3.2 + t * 7.0));
   float sy = horizon - (0.62 - y) / z * 1.15;
   gl_Position = vec4(a.x * 1.04, sy, 0.0, 1.0);
   float near = 1.0 - a.y;
