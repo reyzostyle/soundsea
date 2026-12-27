@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
 import { RepeatMode, Track } from "@/lib/types";
 import { formatTime } from "@/lib/format";
 import TrackCover from "./TrackCover";
-import { ChevronDownIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, RepeatIcon, RepeatOneIcon, ShuffleIcon } from "./Icons";
+import { ui } from "@/lib/ui";
+import { ChevronDownIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, RepeatIcon, RepeatOneIcon, ScissorsIcon, ShuffleIcon } from "./Icons";
 
 // The full-screen player, for phones: tap the bar at the bottom and the track fills
 // the screen — big cover, title, scrubber and the transport under your thumb.
@@ -17,6 +18,7 @@ export default function NowPlaying({
   repeat,
   shuffle,
   onClose,
+  onStudio,
   onTogglePlay,
   onPrev,
   onNext,
@@ -31,6 +33,7 @@ export default function NowPlaying({
   repeat: RepeatMode;
   shuffle: boolean;
   onClose: () => void;
+  onStudio: () => void;
   onTogglePlay: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -50,25 +53,29 @@ export default function NowPlaying({
   if (typeof document === "undefined") return null;
 
   return createPortal(
-    <div className="anim-sheet fixed inset-0 z-[70] flex flex-col bg-app pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-      <div className="flex items-center justify-between px-4 py-3">
+    <div className="anim-sheet fixed inset-0 z-[70] flex flex-col overflow-hidden bg-app pt-[env(safe-area-inset-top)] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      {track.thumbnail && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={track.thumbnail} alt="" aria-hidden className="cover-glow" />
+      )}
+      <div className="relative flex items-center justify-between px-4 py-3">
         <button
           onClick={onClose}
           aria-label="Close player"
-          className="rounded-full p-2 text-muted transition-colors hover:bg-elevated hover:text-ink"
+          className={ui.btnIcon}
         >
           <ChevronDownIcon className="h-6 w-6" />
         </button>
-        <span className="text-xs tracking-wider text-muted uppercase">Now playing</span>
-        <span className="w-10" />
+        <button onClick={onStudio} aria-label="Open in Studio" className={ui.btnIcon}>
+          <ScissorsIcon className="h-5 w-5" />
+        </button>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col justify-center gap-8 px-6">
-        <TrackCover track={track} className="mx-auto aspect-square w-full max-w-sm rounded-lg" />
+      <div className="relative flex min-h-0 flex-1 flex-col justify-center gap-8 px-6">
+        <TrackCover track={track} className="mx-auto aspect-square w-full max-w-sm rounded-3xl shadow-2xl" />
 
         <div>
-          <h1 className="line-clamp-2 text-xl leading-snug font-bold tracking-tight text-balance">{track.title}</h1>
-          <p className="mt-1 text-sm text-muted">SoundSea</p>
+          <h1 className="line-clamp-2 text-xl leading-snug font-medium tracking-tight text-balance">{track.title}</h1>
         </div>
 
         <div>

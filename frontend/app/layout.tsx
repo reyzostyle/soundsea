@@ -1,28 +1,39 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { GeistSans } from "geist/font/sans";
 import "./globals.css";
-import { AuthProvider } from "@/contexts/AuthContext";
+import { DESCRIPTION, SITE_URL, TITLE } from "@/lib/front";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 
 export const metadata: Metadata = {
-  title: "SoundSea",
-  description: "Download audio from YouTube and TikTok links and play it locally.",
-  appleWebApp: { capable: true, title: "SoundSea", statusBarStyle: "black" },
-  icons: { apple: "/logo.png" },
+  metadataBase: new URL(SITE_URL),
+  title: TITLE,
+  description: DESCRIPTION,
+  applicationName: "SoundSea",
+  alternates: { canonical: "/" },
+  openGraph: { type: "website", url: "/", siteName: "SoundSea", title: TITLE, description: DESCRIPTION },
+  twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
+  appleWebApp: { capable: true, title: "SoundSea", statusBarStyle: "black-translucent" },
+  icons: { icon: "/logo.svg", apple: "/logo.png" },
+  // set in Vercel once the site is added to Google Search Console
+  verification: { google: process.env.GOOGLE_SITE_VERIFICATION },
 };
 
-// Set the theme before first paint so there is no flash of the wrong colors.
-const themeScript = `try{var t=localStorage.getItem('soundsea-theme')||'dark';document.documentElement.setAttribute('data-theme',t)}catch(e){document.documentElement.setAttribute('data-theme','dark')}`;
+export const viewport: Viewport = { themeColor: "#000000", viewportFit: "cover", width: "device-width", initialScale: 1 };
+
+// Before the first paint: the theme, and which page to show. Anyone with tracks, a saved
+// session or a sign-in on its way back from Google goes to the app; "?front" always
+// shows the front page.
+const startScript = `(function(d,l){try{d.setAttribute('data-theme',l.getItem('soundsea-theme')||'dark');var q=location.search,h=location.hash,t=l.getItem('mp.tracks');if(/[?&]front/.test(q))return;if(l.getItem('mp.open')||(t&&t.length>2)||Object.keys(l).some(function(k){return/^sb-.*-auth-token$/.test(k)})||/access_token|error=/.test(h)||/[?&](code|error)=/.test(q)||matchMedia('(display-mode: standalone)').matches)d.setAttribute('data-start','app')}catch(e){d.setAttribute('data-theme','dark')}})(document.documentElement,localStorage)`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning className={GeistSans.variable}>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script dangerouslySetInnerHTML={{ __html: startScript }} />
       </head>
       <body className="font-sans antialiased">
         <ThemeProvider>
-          <AuthProvider>{children}</AuthProvider>
+          {children}
         </ThemeProvider>
       </body>
     </html>

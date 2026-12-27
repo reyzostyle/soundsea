@@ -23,7 +23,7 @@ export function PageHeader({
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           {before}
-          <h1 className="flex min-w-0 items-center gap-2.5 truncate text-2xl font-bold tracking-tight">{title}</h1>
+          <h1 className="flex min-w-0 items-center gap-2.5 truncate text-[28px] leading-tight font-medium tracking-tight">{title}</h1>
         </div>
         {aside && <div className="shrink-0 text-sm text-muted tabular-nums">{aside}</div>}
       </div>
@@ -71,5 +71,48 @@ export function Segmented<T extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+export function Chip({ on, disabled, onClick, children }: { on: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={on}
+      className={`inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-sm font-medium disabled:opacity-40 ${
+        on ? "bg-ink text-app" : "bg-ink/8 text-ink hover:bg-ink/14"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function Switch({ on, onChange, label }: { on: boolean; onChange: (on: boolean) => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      onClick={() => onChange(!on)}
+      className={`relative h-7 w-12 shrink-0 rounded-full ${on ? "bg-ink" : "bg-ink/15"}`}
+    >
+      <span
+        className={`absolute top-0.5 left-0.5 h-6 w-6 rounded-full shadow transition-transform duration-200 ${on ? "translate-x-5 bg-app" : "bg-white"}`}
+      />
+    </button>
+  );
+}
+
+/** three bars that move while something plays */
+export function Equalizer({ playing, className = "" }: { playing: boolean; className?: string }) {
+  return (
+    <span aria-hidden className={`eq ${playing ? "" : "eq-still"} ${className}`}>
+      <i />
+      <i />
+      <i />
+    </span>
   );
 }

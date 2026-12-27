@@ -13,12 +13,13 @@ export type StudioSettings = {
   fadeOut: number;
 };
 
-export type PresetId = "original" | "spedup" | "slowed" | "bass";
+export type PresetId = "original" | "spedup" | "slowed" | "reverb" | "bass";
 
 export const PRESETS: { id: PresetId; label: string; values: Pick<StudioSettings, "speed" | "bass" | "reverb"> }[] = [
   { id: "original", label: "Original", values: { speed: 1, bass: 0, reverb: 0 } },
   { id: "spedup", label: "Sped up", values: { speed: 1.25, bass: 0, reverb: 0 } },
-  { id: "slowed", label: "Slowed + reverb", values: { speed: 0.8, bass: 0, reverb: 0.5 } },
+  { id: "slowed", label: "Slowed", values: { speed: 0.85, bass: 0, reverb: 0 } },
+  { id: "reverb", label: "Slowed + reverb", values: { speed: 0.8, bass: 0, reverb: 0.5 } },
   { id: "bass", label: "Bass boosted", values: { speed: 1, bass: 10, reverb: 0 } },
 ];
 
@@ -36,7 +37,7 @@ export function editSuffix(s: StudioSettings): string {
   if (s.speed < 0.995) parts.push("slowed");
   if (s.reverb > 0) parts.push("reverb");
   if (s.bass > 0) parts.push("bass boosted");
-  return parts.length ? parts.join(" + ") : "edit";
+  return parts.length ? parts.join(" + ") : "cut";
 }
 
 export async function renderEdit(filename: string, s: StudioSettings): Promise<{ filename: string; duration: number }> {
@@ -50,21 +51,25 @@ export async function renderEdit(filename: string, s: StudioSettings): Promise<{
   return { filename: data.filename, duration: data.duration ?? s.end - s.start };
 }
 
-/** Peak per bar, 0–1, for drawing the waveform. */
-export function computePeaks(buffer: AudioBuffer, bars: number): number[] {
+/** Loudness 0–1 at `count` evenly spread points, for drawing the waveform. */
+export function computePeaks(buffer: AudioBuffer, count: number): Float32Array {
   const data = buffer.getChannelData(0);
-  const step = Math.max(1, Math.floor(data.length / bars));
-  const peaks: number[] = [];
+  const step = data.length / count;
+  const peaks = new Float32Array(count);
   let max = 0;
-  for (let i = 0; i < bars; i++) {
+  for (let i = 0; i < count; i++) {
+    const to = Math.min(data.length, Math.floor((i + 1) * step));
     let peak = 0;
-    const from = i * step;
-    const to = Math.min(data.length, from + step);
-    for (let j = from; j < to; j += 16) peak = Math.max(peak, Math.abs(data[j]));
-    peaks.push(peak);
-    max = Math.max(max, peak);
+    for (let j = Math.floor(i * step); j < to; j += 8) {
+      const v = Math.abs(data[j]);
+      if (v > peak) peak = v;
+    }
+    peaks[i] = peak;
+    if (peak > max) max = peak;
   }
-  return max > 0 ? peaks.map((p) => p / max) : peaks;
+  // a gentle curve, or loud modern masters draw as one solid block
+  if (max > 0) for (let i = 0; i < count; i++) peaks[i] = Math.pow(peaks[i] / max, 1.6);
+  return peaks;
 }
 
 // Same shape as the server's impulse response: 2.5s of exponentially decaying noise.

@@ -254,7 +254,7 @@ const SOFT = [
   [/IP address is blocked|not available in your (?:country|region)|geo.?restrict/i, "That video isn't available in the server's region."],
   [/log into an account|login required|requiring login|do not have permission/i, "That post is only visible when signed in."],
   [/format_id!\*=preview|Requested format is not available/i, "Only a short preview of that track is public."],
-  [/video unavailable|has been removed|no longer available|been terminated|this video is not available|HTTP Error 404|not available, status code 10[02]/i, "That video is gone or isn't available."],
+  [/video (?:is )?unavailable|has been removed|no longer available|been terminated|this video is not available|HTTP Error 404|not available, status code 10[02]/i, "That video is gone or isn't available."],
 ];
 const say = (table, stderr) => (table.find(([re]) => re.test(stderr)) || [])[1];
 

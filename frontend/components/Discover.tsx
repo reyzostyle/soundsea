@@ -94,7 +94,7 @@ export default function Discover({ myTracks, myUserId, onAdd, onPreviewStart, ma
 
   return (
     <div className={ui.page}>
-      <PageHeader title="Discover" subtitle="Tracks people shared. Add one to your library in a tap." />
+      <PageHeader title="Discover" />
 
       <div className={`mb-3 ${ui.field}`}>
         <SearchIcon className="h-4 w-4 shrink-0 text-muted" />
@@ -148,7 +148,7 @@ export default function Discover({ myTracks, myUserId, onAdd, onPreviewStart, ma
                   </span>
                 </button>
                 <div className="min-w-0 flex-1">
-                  <p className={`truncate text-sm font-medium ${isPreview ? "text-accent" : "text-ink"}`}>{t.title}</p>
+                  <p className={`truncate text-sm font-medium text-ink`}>{t.title}</p>
                   <p className="truncate text-xs text-muted">
                     {mine ? "You" : t.display_name || (t.username ? `@${t.username}` : "Someone")}
                     {" · "}

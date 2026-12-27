@@ -7,7 +7,8 @@ import { formatTime } from "@/lib/format";
 import { downloadFileUrl } from "@/lib/api";
 import TrackCover from "./TrackCover";
 import ConfirmDialog from "./ConfirmDialog";
-import { EmptyState } from "./ui";
+import { EmptyState, Equalizer } from "./ui";
+import JobRow, { Job } from "./JobRow";
 import { ui } from "@/lib/ui";
 import {
   ChevronUpIcon,
@@ -19,18 +20,21 @@ import {
   MinusIcon,
   MoreIcon,
   MusicIcon,
-  PauseIcon,
   PencilIcon,
   PlayIcon,
   PlusIcon,
-  SlidersIcon,
+  ScissorsIcon,
   TrashIcon,
   XIcon,
 } from "./Icons";
 
 type Props = {
   tracks: Track[];
+  /** tracks still being fetched or rendered, shown first */
+  jobs?: Job[];
+  onDismissJob?: (id: string) => void;
   emptyHint: string;
+  emptyAction?: { label: string; run: () => void };
   currentId: string | null;
   isPlaying: boolean;
   /** offline and not saved on the device: shown dimmed */
@@ -142,14 +146,14 @@ function TrackActionSheet({
           </>
         ) : (
           <>
-            <button onClick={() => { onEdit(); onClose(); }} className={row}>
-              <PencilIcon className="h-5 w-5 text-muted" /> Edit
-            </button>
             {onStudio && (
               <button onClick={() => { onStudio(); onClose(); }} className={row}>
-                <SlidersIcon className="h-5 w-5 text-muted" /> Open in Studio
+                <ScissorsIcon className="h-5 w-5 text-muted" /> Cut and remix
               </button>
             )}
+            <button onClick={() => { onEdit(); onClose(); }} className={row}>
+              <PencilIcon className="h-5 w-5 text-muted" /> Name and cover
+            </button>
             {onSetPublic && !track.savedFrom && (
               <button onClick={() => { onSetPublic(!track.isPublic); onClose(); }} className={row}>
                 <GlobeIcon className="h-5 w-5 text-muted" /> {track.isPublic ? "Remove from Discover" : "Publish to Discover"}
@@ -175,7 +179,10 @@ function TrackActionSheet({
 
 export default function TrackList({
   tracks,
+  jobs = [],
+  onDismissJob,
   emptyHint,
+  emptyAction,
   currentId,
   isPlaying,
   unavailableIds,
@@ -237,9 +244,16 @@ export default function TrackList({
     return 0;
   };
 
-  if (tracks.length === 0) {
+  if (tracks.length === 0 && jobs.length === 0) {
     return (
-      <EmptyState>{emptyHint}</EmptyState>
+      <EmptyState>
+        {emptyHint}
+        {emptyAction && (
+          <button onClick={emptyAction.run} className={`mx-auto mt-5 flex ${ui.btnSecondary}`}>
+            {emptyAction.label}
+          </button>
+        )}
+      </EmptyState>
     );
   }
 
@@ -249,6 +263,9 @@ export default function TrackList({
   return (
     <>
       <ul className={`-mx-3 ${drag ? "select-none" : ""}`}>
+        {jobs.map((j) => (
+          <JobRow key={j.id} job={j} onDismiss={() => onDismissJob?.(j.id)} />
+        ))}
         {tracks.map((t, index) => {
           const isCurrent = t.id === currentId;
           const isDragged = drag?.id === t.id;
@@ -266,7 +283,7 @@ export default function TrackList({
               style={drag ? { transform: `translateY(${isDragged ? drag.dy : rowShift(index)}px)` } : undefined}
             >
               <div
-                className={`cursor-pointer ${ui.row} ${unavailableIds?.has(t.id) ? "opacity-40" : ""}`}
+                className={`cursor-pointer ${ui.row} ${isCurrent ? "bg-ink/8" : ""} ${unavailableIds?.has(t.id) ? "opacity-40" : ""}`}
                 onClick={() => (isCurrent ? onTogglePlay() : onPlay(t.id))}
               >
                 {canDrag && (
@@ -282,22 +299,22 @@ export default function TrackList({
                     <GripIcon className="h-4 w-4" />
                   </span>
                 )}
-                <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-md bg-elevated">
+                <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-elevated">
                   <TrackCover track={t} className="h-full w-full" />
                   <div
                     className={`absolute inset-0 flex items-center justify-center bg-black/50 transition-opacity ${
                       isCurrent ? "" : "opacity-0 group-hover:opacity-100"
                     }`}
                   >
-                    {isCurrent && isPlaying ? (
-                      <PauseIcon className="h-5 w-5 text-white" />
+                    {isCurrent ? (
+                      <Equalizer playing={isPlaying} className="text-white" />
                     ) : (
                       <PlayIcon className="h-5 w-5 text-white" />
                     )}
                   </div>
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className={`truncate text-sm font-medium ${isCurrent ? "text-accent" : "text-ink"}`}>{t.title}</p>
+                  <p className="truncate text-sm font-medium text-ink">{t.title}</p>
                   <p className="flex items-center gap-1.5 text-xs text-muted tabular-nums">
                     {formatTime(t.duration)}
                     {t.isPublic && (
@@ -307,6 +324,19 @@ export default function TrackList({
                     )}
                   </p>
                 </div>
+                {onStudio && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onStudio(t.id);
+                    }}
+                    className="hidden rounded-full p-2 text-muted hover:text-ink focus-visible:block md:group-hover:block"
+                    title="Studio"
+                    aria-label="Open in Studio"
+                  >
+                    <ScissorsIcon className="h-5 w-5" />
+                  </button>
+                )}
                 <button
                   onClick={(e) => {
                     e.stopPropagation();

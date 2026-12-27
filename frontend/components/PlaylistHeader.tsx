@@ -5,7 +5,8 @@ import { Playlist, Track } from "@/lib/types";
 import { formatTime } from "@/lib/format";
 import { downscaleToDataUrl } from "@/lib/image";
 import { useSquareCover } from "@/lib/useSquareCover";
-import { CheckIcon, MusicIcon, PencilIcon, PlayIcon, ShareIcon, ShuffleIcon, XIcon } from "./Icons";
+import ConfirmDialog from "./ConfirmDialog";
+import { CheckIcon, ChevronUpIcon, TrashIcon, MusicIcon, PencilIcon, PlayIcon, ShareIcon, ShuffleIcon, XIcon } from "./Icons";
 import { ui } from "@/lib/ui";
 
 type Props = {
@@ -14,11 +15,14 @@ type Props = {
   onPlay: () => void;
   onShuffle: () => void;
   onShare: () => void;
+  onBack: () => void;
+  onDelete: () => void;
   onSave: (changes: { name: string; thumbnail: string | null }) => void;
 };
 
-export default function PlaylistHeader({ playlist, tracks, onPlay, onShuffle, onShare, onSave }: Props) {
+export default function PlaylistHeader({ playlist, tracks, onPlay, onShuffle, onShare, onBack, onDelete, onSave }: Props) {
   const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [name, setName] = useState(playlist.name);
   // undefined = cover untouched during this edit session
   const [pendingThumb, setPendingThumb] = useState<string | undefined>(undefined);
@@ -58,7 +62,24 @@ export default function PlaylistHeader({ playlist, tracks, onPlay, onShuffle, on
   const roundBtn = "flex h-11 w-11 items-center justify-center rounded-full transition-colors";
 
   return (
-    <div className="mb-5">
+    <div className="relative mb-5">
+      <button
+        onClick={onBack}
+        aria-label="Back to library"
+        className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-0 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur md:hidden"
+      >
+        <ChevronUpIcon className="h-5 w-5 -rotate-90" />
+      </button>
+      {confirming && (
+        <ConfirmDialog
+          title="Delete this playlist?"
+          body="The tracks stay in your library."
+          confirmLabel="Delete"
+          destructive
+          onCancel={() => setConfirming(false)}
+          onConfirm={onDelete}
+        />
+      )}
       {/* Spotify-style banner: the square cover sits sharp on a blurred fill of
           itself; the bottom fades into the page. */}
       <div className="relative -mx-4 h-56 overflow-hidden sm:mx-0 sm:mt-6 sm:h-64 sm:rounded-xl md:mt-10">
@@ -110,11 +131,11 @@ export default function PlaylistHeader({ playlist, tracks, onPlay, onShuffle, on
               if (e.key === "Enter") saveEdit();
               if (e.key === "Escape") cancelEdit();
             }}
-            className="absolute right-4 bottom-2 left-4 z-[3] rounded-md border border-white/25 bg-black/40 px-2 py-1 text-3xl font-extrabold tracking-tight text-white backdrop-blur outline-none focus:border-accent sm:text-4xl md:left-8"
+            className="absolute right-4 bottom-2 left-4 z-[3] rounded-md border border-white/25 bg-black/40 px-2 py-1 text-3xl font-semibold tracking-tight text-white backdrop-blur outline-none focus:border-accent sm:text-4xl md:left-8"
             aria-label="Playlist name"
           />
         ) : (
-          <h1 className="absolute right-4 bottom-2 left-4 z-[3] line-clamp-2 text-3xl font-extrabold tracking-tight text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)] sm:text-4xl md:left-8">
+          <h1 className="absolute right-4 bottom-2 left-4 z-[3] line-clamp-2 text-3xl font-semibold tracking-tight text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)] sm:text-4xl md:left-8">
             {playlist.name}
           </h1>
         )}
@@ -145,6 +166,9 @@ export default function PlaylistHeader({ playlist, tracks, onPlay, onShuffle, on
         <span className="flex-1" />
         {editing ? (
           <>
+            <button onClick={() => setConfirming(true)} className={`${roundBtn} text-muted hover:bg-elevated hover:text-red-500`} aria-label="Delete playlist" title="Delete playlist">
+              <TrashIcon className="h-5 w-5" />
+            </button>
             <button onClick={cancelEdit} className={`${roundBtn} text-muted hover:bg-elevated hover:text-ink`} aria-label="Cancel" title="Cancel">
               <XIcon className="h-5 w-5" />
             </button>

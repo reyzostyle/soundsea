@@ -49,12 +49,11 @@ export default function AuthButton() {
     <div>
       <button
         onClick={signInWithGoogle}
-        className={`w-full ${ui.btnSecondary}`}
+        className={`w-full ${ui.btnPrimary}`}
       >
         <GoogleIcon className="h-4 w-4" />
         Continue with Google
       </button>
-      <p className="mt-2 text-center text-xs text-muted">Syncs your library across devices.</p>
     </div>
   );
 }

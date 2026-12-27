@@ -18,7 +18,13 @@ export const loadPlaylists = () => load<Playlist[]>(PLAYLISTS_KEY, []);
 export function saveTracks(tracks: Track[]) {
   try {
     localStorage.setItem(TRACKS_KEY, JSON.stringify(tracks));
-  } catch {}
+  } catch {
+    // covers are kept inline and a big library outgrows the browser's few megabytes:
+    // better a list without some covers than yesterday's list
+    try {
+      localStorage.setItem(TRACKS_KEY, JSON.stringify(tracks.map((t, i) => (i < 60 ? t : { ...t, thumbnail: t.thumbnail?.startsWith("data:") ? null : t.thumbnail }))));
+    } catch {}
+  }
 }
 
 export function savePlaylists(playlists: Playlist[]) {

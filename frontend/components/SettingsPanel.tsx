@@ -9,7 +9,7 @@ import FadeControl from "./FadeControl";
 import Slider from "./Slider";
 import { PlaybackOptions } from "@/lib/api";
 import { OfflineState } from "@/lib/offline";
-import { PageHeader, Segmented } from "./ui";
+import { PageHeader, Segmented, Switch } from "./ui";
 import { ui } from "@/lib/ui";
 
 type Props = {
@@ -65,7 +65,7 @@ export default function SettingsPanel({ playbackOpts, onPlaybackOpts, offline }:
           />
         </Row>
 
-        <Row title="Fade" hint="One track eases out as the next eases in. Drag out from the middle.">
+        <Row title="Crossfade">
           <div className="flex flex-col gap-2">
             <span className="flex items-baseline justify-between text-sm">
               <span className="font-medium text-ink">Length</span>
@@ -75,7 +75,7 @@ export default function SettingsPanel({ playbackOpts, onPlaybackOpts, offline }:
           </div>
         </Row>
 
-        <Row title="Gap" hint="Silence after a track, before the next one starts.">
+        <Row title="Silence between tracks">
           <Slider
             label="Length"
             value={playbackOpts.gap}
@@ -88,23 +88,10 @@ export default function SettingsPanel({ playbackOpts, onPlaybackOpts, offline }:
         </Row>
 
         {offline.supported && (
-          <Row title="Offline" hint="Keep the library on this device and play it with no signal.">
+          <Row title="Offline">
             <div className="flex items-center justify-between gap-4">
-              <p className="text-sm text-ink">Save tracks here</p>
-              <button
-                role="switch"
-                aria-checked={offline.enabled}
-                onClick={() => offline.setEnabled(!offline.enabled)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-                  offline.enabled ? "bg-accent" : "bg-elevated"
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-                    offline.enabled ? "translate-x-5" : ""
-                  }`}
-                />
-              </button>
+              <p className="text-sm text-ink">Keep my library on this device</p>
+              <Switch on={offline.enabled} onChange={offline.setEnabled} label="Save tracks here" />
             </div>
             {offline.enabled && (
               <p className="mt-2 text-xs text-muted tabular-nums">
@@ -118,7 +105,7 @@ export default function SettingsPanel({ playbackOpts, onPlaybackOpts, offline }:
           </Row>
         )}
 
-        <Row title="Support" hint="Something broken or missing? Say so in Discord." align="end">
+        <Row title="Support" align="end">
           <a
             href="https://discord.gg/VPQ3xncf5Q"
             target="_blank"

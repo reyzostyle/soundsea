@@ -7,7 +7,7 @@ import TrackCover from "./TrackCover";
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon, RepeatIcon, RepeatOneIcon, ShuffleIcon, VolumeIcon } from "./Icons";
 
 type Props = {
-  track: Track | null;
+  track: Track;
   isPlaying: boolean;
   position: number;
   duration: number;
@@ -48,24 +48,26 @@ export default function PlayerBar({
   onVolume,
   onExpand,
 }: Props) {
-  const total = duration || track?.duration || 0;
+  const total = duration || track.duration || 0;
   const pct = total ? Math.min(100, (position / total) * 100) : 0;
 
   return (
-    <div className="relative shrink-0 border-t border-line bg-app">
-      <div className="mx-auto flex max-w-6xl flex-col gap-1.5 px-4 py-3 md:px-8">
+    <div className="relative shrink-0 bg-app px-2 md:border-t md:border-line md:px-0">
+      <div className="relative mx-auto flex max-w-6xl flex-col gap-1.5 overflow-hidden rounded-2xl bg-elevated px-2 py-2 md:rounded-none md:bg-transparent md:px-8 md:py-3">
+        {/* phones: how far along, as a line on the edge; scrubbing is in the full player */}
+        <span className="absolute inset-x-3 bottom-0 h-0.5 overflow-hidden rounded-full bg-ink/10 md:hidden">
+          <span className="block h-full bg-ink" style={{ width: `${pct}%` }} />
+        </span>
         <div className="flex items-center gap-3">
           {/* on a phone the track itself is a button: it opens the full-screen player */}
           <button
             onClick={onExpand}
-            disabled={!track}
-            aria-label={track ? "Open full-screen player" : undefined}
+            aria-label={"Open full-screen player"}
             className="flex min-w-0 flex-1 items-center gap-3 text-left md:pointer-events-none"
           >
-            <TrackCover track={track} className="h-11 w-11 shrink-0 rounded-md" />
+            <TrackCover track={track} className="h-11 w-11 shrink-0 rounded-lg" />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium text-ink">{track ? track.title : "Nothing playing"}</span>
-              {!track && <span className="block truncate text-xs text-muted">Download a track to get started</span>}
+              <span className="block truncate text-sm font-medium text-ink">{track.title}</span>
             </span>
           </button>
           <div className="flex items-center gap-1 sm:gap-2">
@@ -79,24 +81,21 @@ export default function PlayerBar({
             </button>
             <button
               onClick={onPrev}
-              disabled={!track}
-              className="rounded-md p-2 text-muted enabled:hover:text-ink disabled:opacity-40"
+                className="hidden rounded-md p-2 text-muted enabled:hover:text-ink sm:block"
               aria-label="Previous track"
             >
               <PrevIcon />
             </button>
             <button
               onClick={onTogglePlay}
-              disabled={!track}
-              className="rounded-full bg-ink p-2.5 text-app transition duration-150 enabled:hover:opacity-90 enabled:active:scale-95 disabled:opacity-40"
+                className="rounded-full bg-ink p-2.5 text-app transition duration-150 enabled:hover:opacity-90 enabled:active:scale-95 disabled:opacity-40"
               aria-label={isPlaying ? "Pause" : "Play"}
             >
               {isPlaying ? <PauseIcon /> : <PlayIcon />}
             </button>
             <button
               onClick={onNext}
-              disabled={!track}
-              className="rounded-md p-2 text-muted enabled:hover:text-ink disabled:opacity-40"
+                className="rounded-md p-2 text-muted enabled:hover:text-ink disabled:opacity-40"
               aria-label="Next track"
             >
               <NextIcon />
@@ -105,7 +104,7 @@ export default function PlayerBar({
               onClick={onCycleRepeat}
               title={repeatLabel[repeat]}
               aria-label={repeatLabel[repeat]}
-              className={`relative rounded-md p-2 ${
+              className={`relative hidden rounded-md p-2 sm:block ${
                 repeat === "off" ? "text-muted hover:text-ink" : "text-accent"
               }`}
             >
@@ -135,7 +134,7 @@ export default function PlayerBar({
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-muted tabular-nums">
+        <div className="hidden items-center gap-2 text-[11px] md:flex text-muted tabular-nums">
           <span className="w-10 text-right">{formatTime(position)}</span>
           <input
             type="range"
@@ -144,7 +143,6 @@ export default function PlayerBar({
             step={0.1}
             value={Math.min(position, total || 0)}
             onChange={(e) => onSeek(Number(e.target.value))}
-            disabled={!track}
             className="h-4 min-w-0 flex-1 disabled:opacity-40"
             style={{ "--fill": `${pct}%` } as CSSProperties}
             aria-label="Seek"

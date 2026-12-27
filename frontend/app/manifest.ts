@@ -6,11 +6,11 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "SoundSea",
     short_name: "SoundSea",
-    description: "Save audio from YouTube and TikTok and play it anywhere, offline too.",
+    description: "Play any YouTube, TikTok or SoundCloud link as music.",
     start_url: "/",
     display: "standalone",
-    background_color: "#0a0a0b",
-    theme_color: "#0a0a0b",
+    background_color: "#000000",
+    theme_color: "#000000",
     icons: [{ src: "/logo.png", sizes: "1024x1024", type: "image/png", purpose: "any" }],
   };
 }

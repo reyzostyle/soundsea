@@ -3,12 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Playlist, RepeatMode, Track } from "@/lib/types";
 import { loadPlaylists, loadTracks, savePlaylists, saveTracks } from "@/lib/storage";
-import { API_BASE, PlaybackOptions, audioUrl } from "@/lib/api";
+import { PlaybackOptions, audioUrl } from "@/lib/api";
+import { fetchTrack } from "@/lib/fetchTrack";
+import { clearGuest, guestIds, markGuest } from "@/lib/guest";
+import { renderEdit } from "@/lib/studio";
 import { supabase } from "@/lib/supabase";
 import { squareCoverUrl } from "@/lib/image";
 import { setThumbRepairHandler } from "@/lib/thumbRepair";
 import { useOffline } from "@/lib/offline";
-import { useAuth } from "@/contexts/AuthContext";
+import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import {
   cloudAddToPlaylist,
   cloudCreatePlaylist,
@@ -31,15 +34,28 @@ import PlayerBar from "@/components/PlayerBar";
 import SettingsPanel from "@/components/SettingsPanel";
 import TrackEditModal from "@/components/TrackEditModal";
 import PlaylistHeader from "@/components/PlaylistHeader";
-import Studio from "@/components/Studio";
+import StudioPicker from "@/components/Studio";
+import StudioEditor, { EditOrder } from "@/components/StudioEditor";
+import TabBar from "@/components/TabBar";
+import PlaylistStrip from "@/components/PlaylistStrip";
+import { Job } from "@/components/JobRow";
 import Discover from "@/components/Discover";
 import NowPlaying from "@/components/NowPlaying";
-import { MenuIcon } from "@/components/Icons";
 import { PageHeader } from "@/components/ui";
 import { ui } from "@/lib/ui";
 
-export default function Home() {
-  const { user, ready: authReady, configured: authConfigured } = useAuth();
+export default function App({ signIn = false }: { signIn?: boolean }) {
+  return (
+    <AuthProvider signInNow={signIn}>
+      <Home />
+    </AuthProvider>
+  );
+}
+
+type Notice = { text: string; action?: { label: string; run: () => void } };
+
+function Home() {
+  const { user, ready: authReady, configured: authConfigured, signInWithGoogle } = useAuth();
   const [hydrated, setHydrated] = useState(false);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
@@ -51,12 +67,11 @@ export default function Home() {
   const [repeat, setRepeat] = useState<RepeatMode>("off");
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [jobs, setJobs] = useState<Job[]>([]);
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
   const [studioTrackId, setStudioTrackId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNoticeState] = useState<Notice | null>(null);
+  const setNotice = useCallback((text: string, action?: Notice["action"]) => setNoticeState({ text, action }), []);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   // where each screen was scrolled to, so coming back from Studio (or a playlist)
   // lands where you left off instead of at the top
@@ -64,6 +79,9 @@ export default function Home() {
   const scrollPos = useRef<Record<string, number>>({});
   // set by Studio while it is open, so the space bar drives its preview
   const studioToggleRef = useRef<(() => void) | null>(null);
+  const studioCloseRef = useRef<(() => void) | null>(null);
+  // our own history.back() fires popstate too; that one is not the person going back
+  const skipPopRef = useRef(false);
   const [shuffle, setShuffle] = useState(false);
   const [volume, setVolume] = useState(1);
   const [playbackOpts, setPlaybackOpts] = useState<PlaybackOptions>({ fade: 0, gap: 0 });
@@ -158,7 +176,13 @@ export default function Home() {
             setPlaylists([]);
           }
         } else {
-          setTracks(cloud.tracks);
+          // songs added on this device before signing in join the account
+          const ids = new Set(guestIds());
+          const have = new Set(cloud.tracks.map((t) => t.id));
+          const mine = loadTracks().filter((t) => ids.has(t.id) && !have.has(t.id));
+          if (mine.length) await migrateLocalToCloud(user.id, mine, []);
+          if (cancelled) return;
+          setTracks([...mine, ...cloud.tracks]);
           // keep the locally saved playlist order (the DB has no position column)
           const localOrder = loadPlaylists().map((p) => p.id);
           const sorted = [...cloud.playlists].sort((a, b) => {
@@ -171,6 +195,7 @@ export default function Home() {
           });
           setPlaylists(sorted);
         }
+        clearGuest();
       } else {
         setTracks(loadTracks());
         setPlaylists(loadPlaylists());
@@ -179,7 +204,9 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [user, hydrated]);
+    // the id, not the object: Supabase hands out a new one on every tab focus
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, hydrated]);
 
   // A cover that stopped loading came back fresh from the backend: keep it locally and
   // in the account so the repair only ever happens once.
@@ -205,7 +232,7 @@ export default function Home() {
     return new Set(tracks.filter((t) => !offline.saved.has(audioUrl(t.filename))).map((t) => t.id));
   }, [offline.online, offline.saved, tracks]);
 
-  const scrollKey = view === "studio" && studioTrackId ? "studio:edit" : view;
+  const scrollKey = view;
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = scrollPos.current[scrollKey] ?? 0;
@@ -265,7 +292,7 @@ export default function Home() {
       setCurrentId(id);
       setIsPlaying(true);
     },
-    [currentId, unavailableIds]
+    [currentId, unavailableIds, setNotice]
   );
 
   // The <audio> src follows currentTrack; start playback whenever the track changes
@@ -483,41 +510,55 @@ export default function Home() {
 
   // --- download ---
 
-  const handleDownload = useCallback(async (url: string): Promise<boolean> => {
-    setDownloading(true);
-    setDownloadError(null);
-    try {
-      const res = await fetch(`${API_BASE}/api/download`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-      });
-      let data: { title?: string; filename?: string; duration?: number | null; thumbnail?: string | null; error?: string } | null = null;
-      try {
-        data = await res.json();
-      } catch {}
-      if (!res.ok || !data?.filename) {
-        throw new Error(data?.error || `Download failed (${res.status})`);
-      }
-      const track: Track = {
-        id: crypto.randomUUID(),
-        title: data.title || "Unknown title",
-        filename: data.filename,
-        duration: data.duration ?? null,
-        thumbnail: data.thumbnail ?? null,
-        addedAt: Date.now(),
-        sourceUrl: url,
-      };
+  const addTrack = useCallback(
+    (track: Track) => {
       setTracks((prev) => [track, ...prev]);
       if (user) cloudUpsertTrack(user.id, track).catch(() => {});
-      return true;
-    } catch (e) {
-      setDownloadError(e instanceof Error ? e.message : "Download failed");
-      return false;
-    } finally {
-      setDownloading(false);
-    }
-  }, [user]);
+      else markGuest(track);
+    },
+    [user]
+  );
+  const addTrackRef = useRef(addTrack);
+  addTrackRef.current = addTrack;
+
+  // Slow work gets a row at the top of the library and never blocks the screen. Several
+  // can run at once; one that fails says why on its own row and can be tried again.
+  const startJob = useCallback((title: string, thumbnail: string | null, work: () => Promise<void>) => {
+    const id = crypto.randomUUID();
+    const run = () => {
+      setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, error: null } : j)));
+      work()
+        .then(() => setJobs((prev) => prev.filter((j) => j.id !== id)))
+        .catch((e) =>
+          setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, error: e instanceof Error ? e.message : "That didn't work." } : j)))
+        );
+    };
+    setJobs((prev) => [{ id, title, thumbnail, error: null, run }, ...prev]);
+    scrollPos.current.library = 0;
+    scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    run();
+  }, []);
+
+  const handleDownload = useCallback(
+    (link: string) => {
+      const shown = (/https?:\/\/\S+/.exec(link)?.[0] ?? link).replace(/^https?:\/\/(www\.)?/, "").split("?")[0];
+      startJob(shown.slice(0, 80), null, async () => addTrackRef.current(await fetchTrack(link)));
+    },
+    [startJob]
+  );
+
+  // a link pasted anywhere in the library, not only into the field
+  useEffect(() => {
+    if (view !== "library" || studioTrackId) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (["INPUT", "TEXTAREA"].includes(el.tagName) || el.isContentEditable)) return;
+      const text = e.clipboardData?.getData("text") ?? "";
+      if (/(youtu|tiktok\.com|soundcloud|spotify)\S*/i.test(text)) handleDownload(text);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [view, studioTrackId, handleDownload]);
 
   // --- playlists ---
 
@@ -585,17 +626,8 @@ export default function Home() {
     if (user) cloudReorderPlaylist(playlistId, ids).catch(() => {});
   };
 
-  const updateTrack = (trackId: string, changes: { title: string; thumbnail: string | null }) => {
-    let updated: Track | undefined;
-    setTracks((prev) =>
-      prev.map((t) => {
-        if (t.id !== trackId) return t;
-        updated = { ...t, ...changes };
-        return updated;
-      })
-    );
-    if (user && updated) cloudUpsertTrack(user.id, updated).catch(() => {});
-  };
+  const updateTrack = (trackId: string, changes: { title: string; thumbnail: string | null }) =>
+    patchTrackRef.current(trackId, changes);
 
   const deleteTrack = (trackId: string) => {
     setTracks((prev) => prev.filter((t) => t.id !== trackId));
@@ -609,27 +641,78 @@ export default function Home() {
     if (user) cloudDeleteTrack(trackId).catch(() => {});
   };
 
+  // The editor opens over whatever is on screen. It takes a history entry, so the
+  // browser's (or the phone's) back closes the editor instead of leaving the site.
   const openInStudio = (trackId: string) => {
+    audioRef.current?.pause();
+    setNowPlayingOpen(false);
+    window.history.pushState({ studio: true }, "");
     setStudioTrackId(trackId);
-    setView("studio");
   };
-
-  // Studio is its own listening screen: the player bar goes away and the track it was
-  // playing stops, so the space bar and the sound both belong to the edit.
+  const closeStudio = useCallback(() => {
+    setStudioTrackId(null);
+    if (window.history.state?.studio) {
+      skipPopRef.current = true;
+      window.history.back();
+    }
+  }, []);
   useEffect(() => {
-    if (view === "studio") audioRef.current?.pause();
-  }, [view]);
+    const onPop = () => {
+      if (skipPopRef.current) {
+        skipPopRef.current = false;
+        return;
+      }
+      if (!studioCloseRef.current) return;
+      window.history.pushState({ studio: true }, "");
+      studioCloseRef.current();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
-  // a studio edit is a new track at the top of the library, like a fresh download
-  const addStudioEdit = (track: Track) => {
-    setTracks((prev) => [track, ...prev]);
-    if (user) cloudUpsertTrack(user.id, track).catch(() => {});
+  // Save: straight back to the library, the edit finishes there on its own row
+  const saveEdit = ({ track, settings, title, replace }: EditOrder) => {
+    closeStudio();
+    setView("library");
+    startJob(title, track.thumbnail, async () => {
+      const out = await renderEdit(track.filename, settings);
+      if (replace) {
+        const before = { title: track.title, filename: track.filename, duration: track.duration };
+        patchTrackRef.current(track.id, { ...out, title });
+        setNotice("Replaced", { label: "Undo", run: () => patchTrackRef.current(track.id, before) });
+        return;
+      }
+      const edit: Track = {
+        id: crypto.randomUUID(),
+        title,
+        filename: out.filename,
+        duration: out.duration,
+        thumbnail: track.thumbnail,
+        addedAt: Date.now(),
+        sourceUrl: track.sourceUrl ?? null,
+      };
+      addTrackRef.current(edit);
+      setNotice("Saved", { label: "Play", run: () => playRef.current(edit.id, "library") });
+    });
   };
+
+  const patchTrack = (trackId: string, changes: Partial<Track>) => {
+    const old = trackById.get(trackId);
+    if (!old) return;
+    const updated = { ...old, ...changes };
+    setTracks((prev) => prev.map((t) => (t.id === trackId ? updated : t)));
+    if (user) cloudUpsertTrack(user.id, updated).catch(() => {});
+  };
+  // work that finishes later must see the library as it is then
+  const patchTrackRef = useRef(patchTrack);
+  patchTrackRef.current = patchTrack;
+  const playRef = useRef(playTrack);
+  playRef.current = playTrack;
 
   // short confirmation line above the player, gone after a few seconds
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => setNotice(null), 3500);
+    const t = setTimeout(() => setNoticeState(null), notice.action ? 6000 : 3000);
     return () => clearTimeout(t);
   }, [notice]);
 
@@ -645,20 +728,6 @@ export default function Home() {
     }
   };
 
-  // "Save over this track": same track, same playlists, new audio file
-  const replaceTrackFile = (trackId: string, file: { filename: string; duration: number }) => {
-    let updated: Track | undefined;
-    setTracks((prev) =>
-      prev.map((t) => {
-        if (t.id !== trackId) return t;
-        updated = { ...t, filename: file.filename, duration: file.duration };
-        return updated;
-      })
-    );
-    if (user && updated) cloudUpsertTrack(user.id, updated).catch(() => {});
-    setNotice("Track replaced with the edit");
-  };
-
   // adding from Discover makes your own copy that points at the same audio file
   const addFromDiscover = (p: PublicTrack) => {
     const track: Track = {
@@ -671,35 +740,20 @@ export default function Home() {
       sourceUrl: p.source_url,
       savedFrom: p.id,
     };
-    setTracks((prev) => [track, ...prev]);
-    if (user) cloudUpsertTrack(user.id, track).catch(() => {});
+    addTrack(track);
     setNotice("Added to your library");
   };
 
-  const selectView = (v: string) => {
-    setView(v);
-    setSidebarOpen(false);
-  };
 
   return (
     <div className="relative flex h-dvh flex-col overflow-hidden">
-      <div aria-hidden className="grain pointer-events-none fixed inset-0 z-[60]" />
-      <header className="flex shrink-0 items-center gap-3 border-b border-line bg-panel/90 px-4 py-3 backdrop-blur md:hidden">
-        <button onClick={() => setSidebarOpen(true)} aria-label="Open menu" className="p-1 text-muted hover:text-ink">
-          <MenuIcon />
-        </button>
-        <span className="text-lg font-bold tracking-tight">SoundSea</span>
-      </header>
-
       <div className="relative flex min-h-0 flex-1">
       <div className="relative mx-auto flex min-h-0 w-full max-w-6xl flex-1">
         <Sidebar
           playlists={playlists}
           trackCount={tracks.length}
           view={view}
-          open={sidebarOpen}
-          onClose={() => setSidebarOpen(false)}
-          onSelectView={selectView}
+          onSelectView={setView}
           onCreate={createPlaylist}
           onRename={renamePlaylist}
           onDelete={deletePlaylist}
@@ -712,7 +766,7 @@ export default function Home() {
               key="discover"
               ref={scrollRef}
               onScroll={rememberScroll}
-              className="anim-view flex-1 overflow-y-auto overscroll-contain px-4 py-6 md:px-8 md:py-10"
+              className="anim-view flex-1 overflow-y-auto overscroll-contain px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] md:px-8 md:py-10"
             >
               <Discover
                 myTracks={tracks}
@@ -727,17 +781,12 @@ export default function Home() {
               key="studio"
               ref={scrollRef}
               onScroll={rememberScroll}
-              className="anim-view flex-1 overflow-y-auto overscroll-contain px-4 py-6 md:px-8 md:py-10"
+              className="anim-view flex-1 overflow-y-auto overscroll-contain px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] md:px-8 md:py-10"
             >
-              <Studio
+              <StudioPicker
                 tracks={tracks}
-                trackId={studioTrackId}
-                onSelect={setStudioTrackId}
-                onSaved={addStudioEdit}
-                onReplaced={replaceTrackFile}
-                onRegisterToggle={(fn) => (studioToggleRef.current = fn)}
+                onSelect={openInStudio}
                 onPreviewStart={() => audioRef.current?.pause()}
-                onPlayTrack={(id) => playTrack(id, "library")}
                 mainPlaying={isPlaying}
               />
             </div>
@@ -746,7 +795,7 @@ export default function Home() {
               key="settings"
               ref={scrollRef}
               onScroll={rememberScroll}
-              className="anim-view flex-1 overflow-y-auto overscroll-contain px-4 py-6 md:px-8 md:py-10"
+              className="anim-view flex-1 overflow-y-auto overscroll-contain px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] md:px-8 md:py-10"
             >
               <SettingsPanel playbackOpts={playbackOpts} onPlaybackOpts={setPlaybackOpts} offline={offline} />
             </div>
@@ -765,11 +814,13 @@ export default function Home() {
                 onPlay={() => playPlaylist(viewPlaylist.id)}
                 onShuffle={() => shufflePlaylist(viewPlaylist.id)}
                 onShare={() => sharePlaylist(viewPlaylist)}
+                onBack={() => setView("library")}
+                onDelete={() => deletePlaylist(viewPlaylist.id)}
                 onSave={(changes) => updatePlaylist(viewPlaylist.id, changes)}
               />
               <TrackList
                 tracks={viewTracks}
-                emptyHint="This playlist is empty. Add tracks from the menu on any track."
+                emptyHint="Add tracks from the menu on any track."
                 currentId={currentId}
                 isPlaying={isPlaying}
                 unavailableIds={unavailableIds}
@@ -788,7 +839,7 @@ export default function Home() {
           ) : (
             <div key="library" className="anim-view flex min-h-0 flex-1 flex-col">
               {/* library: pinned download field + title, list scrolls below */}
-              <div className="shrink-0 px-4 pt-6 md:px-8 md:pt-10">
+              <div className="shrink-0 px-4 pt-[max(1.25rem,env(safe-area-inset-top))] md:px-8 md:pt-10">
                 <div className={`${ui.page} pb-3`}>
                   <PageHeader
                     title={
@@ -803,19 +854,21 @@ export default function Home() {
                     }
                     aside={`${viewTracks.length} ${viewTracks.length === 1 ? "track" : "tracks"}`}
                   />
-                  <DownloadForm downloading={downloading} error={downloadError} onDownload={handleDownload} />
+                  <DownloadForm onDownload={handleDownload} />
                 </div>
               </div>
 
               <div ref={scrollRef} onScroll={rememberScroll} className="flex-1 overflow-y-auto overscroll-contain px-4 pb-6 md:px-8">
                 <div className={ui.page}>
+                {(playlists.length > 0 || tracks.length > 0) && (
+                  <PlaylistStrip playlists={playlists} trackById={trackById} onOpen={setView} onCreate={createPlaylist} />
+                )}
                 <TrackList
                   tracks={viewTracks}
-                  emptyHint={
-                    authConfigured && authReady && !user
-                      ? "You're signed out. Sign in from Settings to get your library back."
-                      : "Paste a YouTube or TikTok link above to add your first track."
-                  }
+                  jobs={jobs}
+                  onDismissJob={(id) => setJobs((prev) => prev.filter((j) => j.id !== id))}
+                  emptyHint="Paste a link from YouTube, TikTok, SoundCloud or Spotify."
+                  emptyAction={authConfigured && authReady && !user ? { label: "Sign in to see your library", run: signInWithGoogle } : undefined}
                   currentId={currentId}
                   isPlaying={isPlaying}
                   unavailableIds={unavailableIds}
@@ -839,11 +892,24 @@ export default function Home() {
 
       {notice && (
         <div className="pointer-events-none relative z-20 flex justify-center">
-          <div className="anim-pop absolute bottom-3 rounded-full bg-ink px-4 py-2 text-sm font-medium text-app shadow-lg">{notice}</div>
+          <div className="anim-pop pointer-events-auto absolute bottom-3 flex h-11 items-center gap-3 rounded-full bg-ink px-5 text-sm font-medium whitespace-nowrap text-app shadow-lg">
+            {notice.text}
+            {notice.action && (
+              <button
+                onClick={() => {
+                  notice.action!.run();
+                  setNoticeState(null);
+                }}
+                className="font-semibold underline underline-offset-4"
+              >
+                {notice.action.label}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
-      {view !== "studio" && (
+      {currentTrack && (
       <PlayerBar
         track={currentTrack}
         isPlaying={isPlaying}
@@ -863,6 +929,8 @@ export default function Home() {
       />
       )}
 
+      <TabBar view={view} onSelect={setView} />
+
       {nowPlayingOpen && currentTrack && (
         <NowPlaying
           track={currentTrack}
@@ -872,6 +940,7 @@ export default function Home() {
           repeat={repeat}
           shuffle={shuffle}
           onClose={() => setNowPlayingOpen(false)}
+          onStudio={() => openInStudio(currentTrack.id)}
           onTogglePlay={togglePlay}
           onPrev={goPrev}
           onNext={() => goNext(false)}
@@ -905,10 +974,26 @@ export default function Home() {
             e.currentTarget.currentTime = t;
             setPosition(t);
             pendingRestoreRef.current = null;
+            // the song was already playing on the front page: keep it going
+            if (sessionStorage.getItem("mp.keepPlaying")) {
+              sessionStorage.removeItem("mp.keepPlaying");
+              e.currentTarget.play().catch(() => {});
+            }
           }
         }}
         onEnded={handleEnded}
       />
+
+      {studioTrackId && trackById.get(studioTrackId) && (
+        <StudioEditor
+          key={studioTrackId}
+          track={trackById.get(studioTrackId)!}
+          onClose={closeStudio}
+          onSave={saveEdit}
+          registerToggle={(fn) => (studioToggleRef.current = fn)}
+          registerClose={(fn) => (studioCloseRef.current = fn)}
+        />
+      )}
 
       {editingTrackId && trackById.get(editingTrackId) && (
         <TrackEditModal

@@ -3,14 +3,12 @@
 import { useRef, useState } from "react";
 import { Playlist } from "@/lib/types";
 import ConfirmDialog from "./ConfirmDialog";
-import { CheckIcon, GripIcon, MusicIcon, PencilIcon, PlusIcon, GlobeIcon, SettingsIcon, SlidersIcon, TrashIcon, XIcon } from "./Icons";
+import { CheckIcon, GripIcon, MusicIcon, PencilIcon, PlusIcon, GlobeIcon, SettingsIcon, ScissorsIcon, TrashIcon } from "./Icons";
 
 type Props = {
   playlists: Playlist[];
   trackCount: number;
   view: string;
-  open: boolean;
-  onClose: () => void;
   onSelectView: (view: string) => void;
   onCreate: (name: string) => void;
   onRename: (id: string, name: string) => void;
@@ -24,8 +22,6 @@ export default function Sidebar({
   playlists,
   trackCount,
   view,
-  open,
-  onClose,
   onSelectView,
   onCreate,
   onRename,
@@ -94,8 +90,8 @@ export default function Sidebar({
   };
 
   const itemClass = (active: boolean) =>
-    `flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm transition-colors ${
-      active ? "bg-elevated text-ink" : "text-muted hover:bg-elevated/60 hover:text-ink"
+    `flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors ${
+      active ? "bg-ink/10 text-ink" : "text-muted hover:bg-ink/6 hover:text-ink"
     }`;
 
   const inputClass =
@@ -103,17 +99,13 @@ export default function Sidebar({
 
   return (
     <>
-      {open && <div className="fixed inset-0 z-40 bg-black/50 md:hidden" onClick={onClose} />}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col gap-1 overflow-y-auto border-r border-line bg-panel p-3 pb-6 md:bg-transparent transition-transform duration-200 ease-out md:static md:z-auto md:w-60 md:shrink-0 md:translate-x-0 ${
-          open ? "translate-x-0" : "-translate-x-full"
-        } ${drag ? "select-none" : ""}`}
+        className={`no-scrollbar hidden w-60 shrink-0 flex-col gap-1 overflow-y-auto p-3 pt-8 pb-6 md:flex ${drag ? "select-none" : ""}`}
       >
-        <div className="mb-4 flex items-center justify-between px-2 pt-1 md:hidden">
-          <span className="text-lg font-bold tracking-tight text-ink">SoundSea</span>
-          <button className="p-1 text-muted hover:text-ink" onClick={onClose} aria-label="Close menu">
-            <XIcon />
-          </button>
+        <div className="mb-6 flex items-center gap-2.5 px-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.svg" alt="" className="h-7 w-7 rounded-lg ring-1 ring-line" />
+          <span className="text-lg font-medium tracking-tight text-ink">SoundSea</span>
         </div>
 
         <button className={itemClass(view === "library")} onClick={() => onSelectView("library")}>
@@ -128,7 +120,7 @@ export default function Sidebar({
         </button>
 
         <button className={itemClass(view === "studio")} onClick={() => onSelectView("studio")}>
-          <SlidersIcon className="h-4 w-4 shrink-0" />
+          <ScissorsIcon className="h-4 w-4 shrink-0" />
           <span className="flex-1 truncate">Studio</span>
         </button>
 
@@ -138,7 +130,7 @@ export default function Sidebar({
         </button>
 
         <div className="mt-5 mb-1 flex items-center justify-between px-3">
-          <span className="text-xs font-semibold tracking-wider text-muted uppercase">Playlists</span>
+          <span className="text-sm font-medium text-muted">Playlists</span>
           <button
             className="text-muted hover:text-ink"
             onClick={() => setCreating(true)}
@@ -263,7 +255,9 @@ export default function Sidebar({
         )}
 
         {playlists.length === 0 && !creating && (
-          <p className="px-3 py-1 text-xs text-muted">No playlists yet. Click + to create one.</p>
+          <button onClick={() => setCreating(true)} className={itemClass(false)}>
+            <PlusIcon className="h-4 w-4 shrink-0" /> New playlist
+          </button>
         )}
       </aside>
       {confirmDelete && (

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { isSupabaseConfigured, Profile, supabase } from "@/lib/supabase";
 
@@ -18,7 +18,7 @@ type AuthValue = {
 
 const AuthContext = createContext<AuthValue | undefined>(undefined);
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({ children, signInNow = false }: { children: React.ReactNode; signInNow?: boolean }) {
   // If Supabase isn't configured, there's nothing to restore; we're "ready" immediately.
   const [ready, setReady] = useState(!isSupabaseConfigured);
   const [user, setUser] = useState<User | null>(null);
@@ -48,7 +48,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     loadProfile(user.id);
-  }, [user]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   const signInWithGoogle = async () => {
     if (!supabase) return;
@@ -62,6 +63,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       options: { redirectTo: url.origin },
     });
   };
+
+  // "Sign in" on the front page: go straight to Google, unless already signed in
+  const askedRef = useRef(false);
+  useEffect(() => {
+    if (!signInNow || !ready || askedRef.current) return;
+    askedRef.current = true;
+    if (!user) void signInWithGoogle();
+  });
 
   const signOut = async () => {
     await supabase?.auth.signOut();

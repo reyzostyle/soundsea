@@ -6,3 +6,9 @@ export function formatTime(seconds: number | null | undefined): string {
   const sec = String(s % 60).padStart(2, "0");
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
+
+/** 1:04.3, for places where a tenth of a second matters */
+export function formatTenths(seconds: number): string {
+  const t = Math.max(0, Math.round(seconds * 10));
+  return `${Math.floor(t / 600)}:${String(Math.floor(t / 10) % 60).padStart(2, "0")}.${t % 10}`;
+}

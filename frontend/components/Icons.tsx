@@ -358,3 +358,21 @@ export function GlobeIcon({ className }: IconProps) {
     </Icon>
   );
 }
+
+export function ArrowUpIcon({ className }: IconProps) {
+  return (
+    <Icon className={className}>
+      <path d="M12 19V5M6 11l6-6 6 6" />
+    </Icon>
+  );
+}
+
+export function ScissorsIcon({ className }: IconProps) {
+  return (
+    <Icon className={className}>
+      <circle cx="6" cy="6" r="2.8" />
+      <circle cx="6" cy="18" r="2.8" />
+      <path d="M8.3 7.7 20 18M8.3 16.3 20 6" />
+    </Icon>
+  );
+}
