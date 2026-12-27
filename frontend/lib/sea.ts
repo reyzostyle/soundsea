@@ -1,15 +1,18 @@
 // The sea on the front page: seven sheets of water, one behind another, each with a lit
-// edge. It rolls on its own, answers fingers with a swell, and once a song plays every
-// sheet becomes its waveform. The last one is exactly the colour the page goes on with.
+// edge. It rolls on its own, a hand moving over it pushes real waves ahead (a small water
+// simulation, so nothing starts or stops with a jump), and once a song plays every sheet
+// becomes its waveform. The last one is exactly the colour the page goes on with.
 
-export const DEEP: RGB = [3, 16, 31];
+export const DEEP: RGB = [3, 6, 10];
 type RGB = [number, number, number];
-const BLUE: RGB = [34, 172, 255];
+const BLUE: RGB = [40, 142, 208];
 const SHEETS = 7;
 
 export type Sea = {
-  /** clientX/clientY inside the canvas; strength about 1 for a tap */
+  /** a finger pressed into the water, strength about 1 for a tap */
   drop: (x: number, y: number, strength?: number) => void;
+  /** a hand moving over the water; null when it leaves */
+  stir: (at: { x: number; y: number } | null) => void;
   /** 0-1 per channel, or null for the sea's own blue */
   setTint: (rgb: RGB | null) => void;
   setAnalyser: (a: AnalyserNode | null) => void;
@@ -29,8 +32,16 @@ export function createSea(canvas: HTMLCanvasElement, horizon: number, still: boo
   let h = 0;
   const tint: RGB = [...BLUE];
   let tintTo: RGB = BLUE;
-  const drops = Array.from({ length: 6 }, () => ({ x: 0, y: 0, born: -99, s: 0 }));
-  let next = 0;
+  // the water people touch: height and speed of N columns in every sheet
+  let N = 48;
+  let dx = 8;
+  let H = new Float32Array(0);
+  let V = new Float32Array(0);
+  let presses: { x: number; y: number; left: number; s: number }[] = [];
+  const hand = { on: false, x: 0, y: 0, tx: 0, ty: 0 };
+  let last = 0;
+  let debt = 0;
+  let lively = 0; // 0 calm, 1 a song is on: the water lights up
   const bands = new Float32Array(16);
   let analyser: AnalyserNode | null = null;
   let bins = new Uint8Array(0);
@@ -59,14 +70,62 @@ export function createSea(canvas: HTMLCanvasElement, horizon: number, still: boo
       const comb = 0.5 + 0.5 * Math.sin(x * (0.085 - f * 0.035) + p * 3 + t * (f > 0.5 ? 1.6 : -1.6));
       y += h * level * (0.03 + 0.075 * comb) * (1 - f * 0.45);
     }
-    for (const d of drops) {
-      const age = t - d.born;
-      if (age > 4 || !d.s) continue;
-      const near = Math.exp(-Math.pow((baseOf(f) - d.y) / (h * 0.16), 2));
-      const r = Math.abs(x - d.x) - age * 190;
-      y += d.s * near * h * 0.05 * Math.exp(-age * 1.3) * Math.cos(r * 0.03) * Math.exp(-r * r * 0.00012);
-    }
+    // what the hands left in the water, never higher than a wave can be
+    const row = f * (SHEETS - 1);
+    const r0 = Math.min(SHEETS - 1, Math.floor(row));
+    const r1 = Math.min(SHEETS - 1, r0 + 1);
+    const c = Math.min(N - 1.001, Math.max(0, x / dx));
+    const c0 = Math.floor(c);
+    const at = (r: number) => H[r * N + c0] + (H[r * N + c0 + 1] - H[r * N + c0]) * (c - c0);
+    const own = at(r0) + (at(r1) - at(r0)) * (row - r0);
+    const top = h * 0.055;
+    y += top * Math.tanh(own / top);
     return y;
+  };
+
+  // the wave equation, a hair of friction and thickness, in fixed small steps
+  const DT = 1 / 120;
+  const flow = () => {
+    const c2 = (230 * 230) / (dx * dx);
+    const thick = 700 / (dx * dx);
+    const width = Math.max(38, w * 0.036);
+    const px = hand.x;
+    hand.x += (hand.tx - hand.x) * 0.1;
+    hand.y += (hand.ty - hand.y) * 0.1;
+    const speed = hand.on ? Math.max(-1100, Math.min(1100, (hand.x - px) / DT)) : 0;
+    for (let r = 0; r < SHEETS; r++) {
+      const rest = baseOf(r / (SHEETS - 1));
+      const o = r * N;
+      const up = r ? o - N : o;
+      const down = r < SHEETS - 1 ? o + N : o;
+      const reach = (y: number) => Math.exp(-Math.pow((rest - y) / (h * 0.1), 2));
+      const pushed = speed * reach(hand.y) * 6;
+      for (let i = 0; i < N; i++) {
+        const l = o + Math.max(0, i - 1);
+        const n = o + Math.min(N - 1, i + 1);
+        const k = o + i;
+        let a = c2 * (H[l] + H[n] - 2 * H[k]) + 9 * (H[up + i] + H[down + i] - 2 * H[k]) - 4 * H[k];
+        a += thick * (V[l] + V[n] - 2 * V[k]);
+        const x = i * dx;
+        if (pushed) {
+          // piled up ahead of the hand, drawn down behind it
+          const u = (x - hand.x) / width;
+          if (u > -4 && u < 4) a += pushed * u * Math.exp(-u * u * 0.5);
+        }
+        for (const p of presses) {
+          const u = (x - p.x) / width;
+          if (u > -4 && u < 4) a -= p.s * 2600 * reach(p.y) * Math.exp(-u * u * 0.5);
+        }
+        V[k] += a * DT;
+      }
+    }
+    const calm = Math.exp(-1.15 * DT);
+    for (let k = 0; k < H.length; k++) {
+      V[k] *= calm;
+      H[k] += V[k] * DT;
+    }
+    for (const p of presses) p.left -= DT;
+    presses = presses.filter((p) => p.left > 0);
   };
 
   let frame = 0;
@@ -74,6 +133,11 @@ export function createSea(canvas: HTMLCanvasElement, horizon: number, still: boo
   const draw = () => {
     frame = 0;
     const t = time();
+    const clock = performance.now();
+    debt = Math.min(0.05, debt + (clock - last) / 1000);
+    last = clock;
+    for (; !still && debt >= DT; debt -= DT) flow();
+    lively += ((analyser ? 1 : 0) - lively) * 0.03;
     if (analyser) {
       analyser.getByteFrequencyData(bins);
       let low = 0;
@@ -97,28 +161,32 @@ export function createSea(canvas: HTMLCanvasElement, horizon: number, still: boo
     g.clearRect(0, 0, w, h);
     // light behind the horizon
     const sky = g.createRadialGradient(w / 2, h * horizon, 0, w / 2, h * horizon, Math.max(w * 0.6, h * 0.55));
-    sky.addColorStop(0, css(tint, 0.5 + beat * 0.35));
-    sky.addColorStop(0.35, css(tint, 0.17));
+    sky.addColorStop(0, css(tint, 0.26 + lively * 0.2 + beat * 0.3));
+    sky.addColorStop(0.35, css(tint, 0.09 + lively * 0.08));
     sky.addColorStop(1, css(tint, 0));
     g.fillStyle = sky;
     g.fillRect(0, 0, w, h);
 
-    const step = Math.max(6, w / 180);
+    const step = Math.max(7, w / 150);
     for (let i = 0; i < SHEETS; i++) {
       const f = i / (SHEETS - 1);
       const base = baseOf(f);
       const edge = new Path2D();
-      for (let x = -step; x <= w + step; x += step) {
+      let px = -step;
+      let py = base - swell(px, f, t);
+      edge.moveTo(px, py);
+      for (let x = 0; x <= w + step * 2; x += step) {
         const y = base - swell(x, f, t);
-        if (x < 0) edge.moveTo(x, y);
-        else edge.lineTo(x, y);
+        edge.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2);
+        px = x;
+        py = y;
       }
       const body = new Path2D(edge);
       body.lineTo(w + step, h + 2);
       body.lineTo(-step, h + 2);
       body.closePath();
       // far water is lit from behind, near water is dark and deep
-      const top = mix(mix(tint, DEEP, 0.16), DEEP, Math.pow(f, 0.7) * 0.82);
+      const top = mix(mix(tint, DEEP, 0.5 - lively * 0.22), DEEP, Math.pow(f, 0.7) * 0.8);
       const fill = g.createLinearGradient(0, base - h * 0.05, 0, Math.min(h, base + h * 0.13));
       fill.addColorStop(0, css(top));
       fill.addColorStop(1, css(mix(top, DEEP, 0.7 + f * 0.3)));
@@ -126,7 +194,7 @@ export function createSea(canvas: HTMLCanvasElement, horizon: number, still: boo
       g.fill(body);
       const rim = g.createLinearGradient(0, 0, w, 0);
       const lit = mix(tint, [255, 255, 255], 0.55);
-      const a = 0.85 - f * 0.45;
+      const a = 0.7 - f * 0.42;
       rim.addColorStop(0, css(lit, a * 0.12));
       rim.addColorStop(0.5, css(lit, a));
       rim.addColorStop(1, css(lit, a * 0.12));
@@ -138,9 +206,14 @@ export function createSea(canvas: HTMLCanvasElement, horizon: number, still: boo
   };
 
   const resize = () => {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
     w = canvas.clientWidth;
     h = canvas.clientHeight;
+    // sharp on a phone, never more pixels than a laptop can repaint every frame
+    const dpr = Math.min(2, window.devicePixelRatio || 1, Math.max(1, Math.sqrt(3.2e6 / Math.max(1, w * h))));
+    N = Math.min(200, Math.max(48, Math.round(w / 8)));
+    dx = w / (N - 1);
+    H = new Float32Array(SHEETS * N);
+    V = new Float32Array(SHEETS * N);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -162,8 +235,18 @@ export function createSea(canvas: HTMLCanvasElement, horizon: number, still: boo
 
   return {
     drop(x, y, s = 1) {
-      drops[next] = { x, y, born: time(), s };
-      next = (next + 1) % drops.length;
+      if (presses.length < 8) presses.push({ x, y, left: 0.13, s });
+    },
+    stir(at) {
+      if (at) {
+        if (!hand.on) {
+          hand.x = at.x;
+          hand.y = at.y;
+        }
+        hand.tx = at.x;
+        hand.ty = at.y;
+      }
+      hand.on = !!at;
     },
     setTint(rgb) {
       tintTo = rgb ? [rgb[0] * 255, rgb[1] * 255, rgb[2] * 255] : BLUE;
@@ -178,7 +261,7 @@ export function createSea(canvas: HTMLCanvasElement, horizon: number, still: boo
       const t = time();
       const l = swell(x - 90, f, t);
       const r = swell(x + 90, f, t);
-      return { lift: ((l + r) / 2) * 0.45, tilt: Math.max(-3, Math.min(3, (l - r) * 0.09)) };
+      return { lift: ((l + r) / 2) * 0.5, tilt: Math.max(-3, Math.min(3, (l - r) * 0.08)) };
     },
     destroy() {
       cancelAnimationFrame(frame);

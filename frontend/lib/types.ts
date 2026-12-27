@@ -21,3 +21,6 @@ export type Playlist = {
 };
 
 export type RepeatMode = "off" | "all" | "one";
+
+/** the way through a list: top to bottom, at random, bottom to top */
+export type PlayOrder = "down" | "shuffle" | "up";

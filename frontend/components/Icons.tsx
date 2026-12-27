@@ -32,7 +32,7 @@ function Solid({ className = "h-5 w-5", children }: IconProps & { children: Reac
 export function PlayIcon({ className }: IconProps) {
   return (
     <Solid className={className}>
-      <path d="M8 5.2v13.6c0 .9 1 1.5 1.8 1L20.4 13a1.2 1.2 0 0 0 0-2L9.8 4.2A1.2 1.2 0 0 0 8 5.2Z" />
+      <path d="M6.1 5.2v13.6c0 .9 1 1.5 1.8 1L18.5 13a1.2 1.2 0 0 0 0-2L7.9 4.2A1.2 1.2 0 0 0 6.1 5.2Z" />
     </Solid>
   );
 }
@@ -297,6 +297,19 @@ export function ShuffleIcon({ className }: IconProps) {
       <path d="m17.5 14.5 2.5 2.5-2.5 2.5" />
       <path d="M4 17h3.2c1 0 2-.5 2.6-1.4l.7-1.1" />
       <path d="m13.5 9.6.7-1.2A3 3 0 0 1 16.8 7H20" />
+    </Icon>
+  );
+}
+
+/** the list played from the bottom up */
+export function UpwardIcon({ className }: IconProps) {
+  return (
+    <Icon className={className}>
+      <path d="M7 19V5" />
+      <path d="m3.5 8.5 3.5-3.5 3.5 3.5" />
+      <path d="M14.5 6H20" />
+      <path d="M14.5 12H20" />
+      <path d="M14.5 18H20" />
     </Icon>
   );
 }

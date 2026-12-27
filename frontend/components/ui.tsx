@@ -58,7 +58,7 @@ export function Segmented<T extends string>({
   return (
     <div className={`relative flex rounded-full bg-ink/8 p-1 ${wide ? "w-full" : "w-fit"}`}>
       <span
-        className="absolute inset-y-1 left-1 rounded-full bg-accent-soft transition-transform duration-500 ease-[var(--spring)]"
+        className="absolute inset-y-1 left-1 rounded-full bg-ink/14 transition-transform duration-500 ease-[var(--spring)]"
         style={{ width: `calc((100% - 0.5rem) / ${options.length})`, transform: `translateX(${i * 100}%)` }}
       />
       {options.map((o) => (
@@ -66,7 +66,7 @@ export function Segmented<T extends string>({
           key={o.value}
           onClick={() => onChange(o.value)}
           className={`relative z-10 flex items-center justify-center gap-1.5 rounded-full text-sm font-medium ${wide ? "h-11 flex-1" : "w-24 py-1.5"} ${
-            o.value === value ? "text-accent" : "text-muted hover:text-ink"
+            o.value === value ? "text-ink" : "text-muted hover:text-ink"
           }`}
         >
           {o.icon}

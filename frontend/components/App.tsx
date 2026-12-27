@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Playlist, RepeatMode, Track } from "@/lib/types";
+import { PlayOrder, Playlist, RepeatMode, Track } from "@/lib/types";
 import { loadPlaylists, loadTracks, savePlaylists, saveTracks } from "@/lib/storage";
 import { PlaybackOptions, audioUrl } from "@/lib/api";
 import { fetchTrack } from "@/lib/fetchTrack";
@@ -11,6 +11,8 @@ import { supabase } from "@/lib/supabase";
 import { squareCoverUrl } from "@/lib/image";
 import { setThumbRepairHandler } from "@/lib/thumbRepair";
 import { useOffline } from "@/lib/offline";
+import { getPlayhead, setPlayhead } from "@/lib/playhead";
+import { useStable } from "@/lib/useStable";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import {
   cloudAddToPlaylist,
@@ -38,6 +40,7 @@ import TabBar from "@/components/TabBar";
 import PlaylistStrip from "@/components/PlaylistStrip";
 import { Job } from "@/components/JobRow";
 import NowPlaying from "@/components/NowPlaying";
+import Glow from "@/components/Glow";
 import { PageHeader } from "@/components/ui";
 import { ui } from "@/lib/ui";
 
@@ -62,8 +65,6 @@ function Home() {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [repeat, setRepeat] = useState<RepeatMode>("off");
-  const [position, setPosition] = useState(0);
-  const [duration, setDuration] = useState(0);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
   const [studioTrackId, setStudioTrackId] = useState<string | null>(null);
@@ -79,7 +80,7 @@ function Home() {
   const studioCloseRef = useRef<(() => void) | null>(null);
   // our own history.back() fires popstate too; that one is not the person going back
   const skipPopRef = useRef(false);
-  const [shuffle, setShuffle] = useState(false);
+  const [order, setOrder] = useState<PlayOrder>("down");
   const [volume, setVolume] = useState(1);
   const [playbackOpts, setPlaybackOpts] = useState<PlaybackOptions>({ fade: 0, gap: 0 });
   const playbackOptsRef = useRef(playbackOpts);
@@ -88,7 +89,6 @@ function Home() {
   const audioRef = useRef<HTMLAudioElement>(null);
   // When restoring a previous session, holds the position to seek to (stay paused).
   const pendingRestoreRef = useRef<number | null>(null);
-  const restoredRef = useRef(false);
   const lastSaveRef = useRef(0);
 
   useEffect(() => {
@@ -97,6 +97,8 @@ function Home() {
     try {
       const v = parseFloat(localStorage.getItem("mp.volume") ?? "");
       if (!Number.isNaN(v)) setVolume(Math.min(1, Math.max(0, v)));
+      const ord = localStorage.getItem("mp.order");
+      if (ord === "up" || ord === "shuffle") setOrder(ord);
       const o = JSON.parse(localStorage.getItem("mp.playbackOpts") ?? "null") as Partial<PlaybackOptions> | null;
       if (o) setPlaybackOpts({ fade: Number(o.fade) || 0, gap: Number(o.gap) || 0 });
     } catch {}
@@ -117,6 +119,12 @@ function Home() {
     } catch {}
   }, [playbackOpts, hydrated]);
   useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem("mp.order", order);
+    } catch {}
+  }, [order, hydrated]);
+  useEffect(() => {
     if (hydrated) saveTracks(tracks);
   }, [tracks, hydrated]);
   useEffect(() => {
@@ -135,20 +143,20 @@ function Home() {
     [currentId, queueSource]
   );
 
+  // The bar always holds a song when there is one: what was on last time, where it
+  // stopped, or else the first in the library. Paused until someone presses play.
   useEffect(() => {
-    if (!hydrated || restoredRef.current) return;
-    restoredRef.current = true;
+    if (!hydrated || !tracks.length || tracks.some((t) => t.id === currentId)) return;
+    let saved: { trackId?: string; source?: string; position?: number } = {};
     try {
-      const raw = localStorage.getItem("mp.playback");
-      if (!raw) return;
-      const saved = JSON.parse(raw) as { trackId?: string; source?: string; position?: number };
-      if (!saved.trackId || !tracks.some((t) => t.id === saved.trackId)) return;
-      pendingRestoreRef.current = typeof saved.position === "number" ? saved.position : 0;
-      if (saved.source) setQueueSource(saved.source);
-      setCurrentId(saved.trackId);
-      setIsPlaying(false);
+      saved = JSON.parse(localStorage.getItem("mp.playback") ?? "{}") ?? {};
     } catch {}
-  }, [hydrated, tracks]);
+    const known = tracks.some((t) => t.id === saved.trackId);
+    pendingRestoreRef.current = known ? Number(saved.position) || 0 : 0;
+    setQueueSource((known && saved.source) || "library");
+    setCurrentId(known ? saved.trackId! : tracks[0].id);
+    setIsPlaying(false);
+  }, [hydrated, tracks, currentId]);
 
   // When signed in, the account is the source of truth: load the cloud library, and
   // on an empty account push up whatever was stored locally so it gets saved. Signing
@@ -298,18 +306,15 @@ function Home() {
     if (!a) return;
     if (!currentId) {
       a.pause();
-      setPosition(0);
-      setDuration(0);
+      setPlayhead({ position: 0, duration: 0 });
       return;
     }
     if (pendingRestoreRef.current !== null) {
       // restored from a previous session: show the saved position, stay paused
-      setPosition(pendingRestoreRef.current);
-      setDuration(0);
+      setPlayhead({ position: pendingRestoreRef.current, duration: 0 });
       return;
     }
-    setPosition(0);
-    setDuration(0);
+    setPlayhead({ position: 0, duration: 0 });
     a.play().catch(() => setIsPlaying(false));
   }, [currentId]);
 
@@ -324,38 +329,36 @@ function Home() {
     (auto = false) => {
       if (!queue.length) return;
       const idx = queue.findIndex((t) => t.id === currentId);
-      if (shuffle && queue.length > 1) {
+      if (order === "shuffle" && queue.length > 1) {
         let r = idx;
         while (r === idx) r = Math.floor(Math.random() * queue.length);
         playTrack(queue[r].id);
         return;
       }
-      if (idx === -1) {
-        playTrack(queue[0].id);
-        return;
-      }
-      if (idx === queue.length - 1) {
+      const list = order === "up" ? [...queue].reverse() : queue;
+      const at = list.findIndex((t) => t.id === currentId);
+      if (at === list.length - 1) {
         // end of queue: wrap on manual skip or when repeating the playlist
-        if (!auto || repeat === "all") playTrack(queue[0].id);
+        if (!auto || repeat === "all") playTrack(list[0].id);
         else setIsPlaying(false);
       } else {
-        playTrack(queue[idx + 1].id);
+        playTrack(list[at + 1].id);
       }
     },
-    [queue, currentId, repeat, playTrack, shuffle]
+    [queue, currentId, repeat, playTrack, order]
   );
 
   const playPlaylist = (playlistId: string) => {
     const list = tracksFor(playlistId);
     if (!list.length) return;
-    setShuffle(false);
-    playTrack(list[0].id, playlistId);
+    if (order === "shuffle") setOrder("down");
+    playTrack(list[order === "up" ? list.length - 1 : 0].id, playlistId);
   };
 
   const shufflePlaylist = (playlistId: string) => {
     const list = tracksFor(playlistId);
     if (!list.length) return;
-    setShuffle(true);
+    setOrder("shuffle");
     playTrack(list[Math.floor(Math.random() * list.length)].id, playlistId);
   };
 
@@ -363,7 +366,7 @@ function Home() {
     const url = window.location.origin;
     try {
       if (navigator.share) {
-        await navigator.share({ title: playlist.name, text: `My playlist "${playlist.name}" on SoundSea`, url });
+        await navigator.share({ title: playlist.name, text: `My playlist "${playlist.name}" on SOUNDSEA`, url });
       } else {
         await navigator.clipboard.writeText(url);
       }
@@ -378,8 +381,9 @@ function Home() {
     }
     if (!queue.length) return;
     const idx = queue.findIndex((t) => t.id === currentId);
-    playTrack(idx <= 0 ? queue[queue.length - 1].id : queue[idx - 1].id);
-  }, [queue, currentId, playTrack]);
+    const back = order === "up" ? 1 : -1;
+    playTrack(queue[idx === -1 ? 0 : (idx + back + queue.length) % queue.length].id);
+  }, [queue, currentId, playTrack, order]);
 
   const handleEnded = () => {
     const a = audioRef.current;
@@ -395,10 +399,20 @@ function Home() {
     const a = audioRef.current;
     if (!a) return;
     a.currentTime = seconds;
-    setPosition(seconds);
+    setPlayhead({ position: seconds });
+    tellLockScreen();
   };
 
+  const cycleOrder = () => setOrder((o) => (o === "down" ? "shuffle" : o === "shuffle" ? "up" : "down"));
   const cycleRepeat = () => setRepeat((r) => (r === "off" ? "all" : r === "all" ? "one" : "off"));
+
+  const tellLockScreen = () => {
+    const { position, duration } = getPlayhead();
+    if (!("mediaSession" in navigator) || !navigator.mediaSession.setPositionState || !duration || !isFinite(duration)) return;
+    try {
+      navigator.mediaSession.setPositionState({ duration, position: Math.min(position, duration), playbackRate: 1 });
+    } catch {}
+  };
 
   // --- lock-screen / headphone media controls ---
   // Register previoustrack/nexttrack so the lock screen shows track-skip buttons
@@ -412,7 +426,7 @@ function Home() {
     }
     ms.metadata = new MediaMetadata({
       title: currentTrack.title,
-      artist: "SoundSea",
+      artist: "SOUNDSEA",
       artwork: currentTrack.thumbnail ? [{ src: currentTrack.thumbnail, sizes: "512x512" }] : [],
     });
     // swap in a square center-crop once ready, so the lock screen doesn't show
@@ -424,7 +438,7 @@ function Home() {
           if (artworkStale) return;
           ms.metadata = new MediaMetadata({
             title: currentTrack.title,
-            artist: "SoundSea",
+            artist: "SOUNDSEA",
             artwork: [{ src: sq, sizes: "512x512", type: "image/jpeg" }],
           });
         })
@@ -450,7 +464,7 @@ function Home() {
       const a = audioRef.current;
       if (a && typeof d.seekTime === "number") {
         a.currentTime = d.seekTime;
-        setPosition(d.seekTime);
+        setPlayhead({ position: d.seekTime });
       }
     });
     // explicitly clear the seek handlers so iOS prefers track skip buttons
@@ -495,15 +509,6 @@ function Home() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [togglePlay, currentTrack]);
-
-  useEffect(() => {
-    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-    const ms = navigator.mediaSession;
-    if (!ms.setPositionState || !currentTrack || !duration || !isFinite(duration)) return;
-    try {
-      ms.setPositionState({ duration, position: Math.min(position, duration), playbackRate: 1 });
-    } catch {}
-  }, [position, duration, currentTrack]);
 
   // --- download ---
 
@@ -706,6 +711,22 @@ function Home() {
   const playRef = useRef(playTrack);
   playRef.current = playTrack;
 
+  // the list is long and its rows heavy: it must not re-render because a player opened
+  const list = {
+    play: useStable((id: string) => playTrack(id, view)),
+    toggle: useStable(togglePlay),
+    add: useStable(addToPlaylist),
+    edit: useStable((id: string) => setEditingTrackId(id)),
+    studio: useStable((id: string) => openInStudio(id)),
+    remove: useStable((id: string) => (viewPlaylist ? removeFromPlaylist(viewPlaylist.id, id) : deleteTrack(id))),
+    reorder: useStable((ids: string[]) => viewPlaylist && reorderPlaylistTracks(viewPlaylist.id, ids)),
+    dismiss: useStable((id: string) => setJobs((prev) => prev.filter((j) => j.id !== id))),
+  };
+  const signInHint = useMemo(
+    () => (authConfigured && authReady && !user ? { label: "Sign in to see your library", run: signInWithGoogle } : undefined),
+    [authConfigured, authReady, user, signInWithGoogle]
+  );
+
   // how much of the screen the glass covers, so the last row of a list can clear it
   const dockRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -713,6 +734,13 @@ function Home() {
     const ro = new ResizeObserver(() => dock.parentElement!.style.setProperty("--dock", `${dock.offsetHeight}px`));
     ro.observe(dock);
     return () => ro.disconnect();
+  }, []);
+
+  // Safari on a phone only shows a press on things once somebody listens for touches
+  useEffect(() => {
+    const noop = () => {};
+    document.addEventListener("touchstart", noop, { passive: true });
+    return () => document.removeEventListener("touchstart", noop);
   }, []);
 
   // short confirmation line above the player, gone after a few seconds
@@ -788,13 +816,13 @@ function Home() {
                 unavailableIds={unavailableIds}
                 playlists={playlists}
                 isPlaylistView
-                onPlay={(trackId) => playTrack(trackId, view)}
-                onTogglePlay={togglePlay}
-                onAddToPlaylist={addToPlaylist}
-                onEdit={setEditingTrackId}
-                onStudio={openInStudio}
-                onRemove={(trackId) => removeFromPlaylist(viewPlaylist.id, trackId)}
-                onReorder={(ids) => reorderPlaylistTracks(viewPlaylist.id, ids)}
+                onPlay={list.play}
+                onTogglePlay={list.toggle}
+                onAddToPlaylist={list.add}
+                onEdit={list.edit}
+                onStudio={list.studio}
+                onRemove={list.remove}
+                onReorder={list.reorder}
               />
               </div>
             </div>
@@ -828,20 +856,20 @@ function Home() {
                 <TrackList
                   tracks={viewTracks}
                   jobs={jobs}
-                  onDismissJob={(id) => setJobs((prev) => prev.filter((j) => j.id !== id))}
+                  onDismissJob={list.dismiss}
                   emptyHint="Paste a link from YouTube, TikTok or SoundCloud."
-                  emptyAction={authConfigured && authReady && !user ? { label: "Sign in to see your library", run: signInWithGoogle } : undefined}
+                  emptyAction={signInHint}
                   currentId={currentId}
                   isPlaying={isPlaying}
                   unavailableIds={unavailableIds}
                   playlists={playlists}
                   isPlaylistView={false}
-                  onPlay={(trackId) => playTrack(trackId, view)}
-                  onTogglePlay={togglePlay}
-                  onAddToPlaylist={addToPlaylist}
-                  onEdit={setEditingTrackId}
-                  onStudio={openInStudio}
-                  onRemove={(trackId) => deleteTrack(trackId)}
+                  onPlay={list.play}
+                  onTogglePlay={list.toggle}
+                  onAddToPlaylist={list.add}
+                  onEdit={list.edit}
+                  onStudio={list.studio}
+                  onRemove={list.remove}
                 />
                 </div>
               </div>
@@ -863,7 +891,7 @@ function Home() {
                     notice.action!.run();
                     setNoticeState(null);
                   }}
-                  className="font-semibold text-accent"
+                  className="-mr-2 rounded-full bg-ink/10 px-3 py-1 font-semibold"
                 >
                   {notice.action.label}
                 </button>
@@ -874,21 +902,20 @@ function Home() {
         <div
           className={`glass pointer-events-auto relative mx-auto max-w-5xl overflow-hidden rounded-t-[26px] md:rounded-[26px] ${currentTrack ? "" : "md:hidden"}`}
         >
+          {currentTrack && <Glow dock src={currentTrack.thumbnail} />}
           {currentTrack && (
             <PlayerBar
               track={currentTrack}
               isPlaying={isPlaying}
-              position={position}
-              duration={duration}
               repeat={repeat}
-              shuffle={shuffle}
+              order={order}
               volume={volume}
               onTogglePlay={togglePlay}
               onPrev={goPrev}
               onNext={() => goNext(false)}
               onSeek={handleSeek}
               onCycleRepeat={cycleRepeat}
-              onToggleShuffle={() => setShuffle((s) => !s)}
+              onCycleOrder={cycleOrder}
               onVolume={setVolume}
               onExpand={() => setNowPlayingOpen(true)}
             />
@@ -901,10 +928,8 @@ function Home() {
         <NowPlaying
           track={currentTrack}
           isPlaying={isPlaying}
-          position={position}
-          duration={duration}
           repeat={repeat}
-          shuffle={shuffle}
+          order={order}
           onClose={() => setNowPlayingOpen(false)}
           onStudio={() => openInStudio(currentTrack.id)}
           onTogglePlay={togglePlay}
@@ -912,7 +937,7 @@ function Home() {
           onNext={() => goNext(false)}
           onSeek={handleSeek}
           onCycleRepeat={cycleRepeat}
-          onToggleShuffle={() => setShuffle((s) => !s)}
+          onCycleOrder={cycleOrder}
         />
       )}
 
@@ -927,18 +952,19 @@ function Home() {
         }}
         onTimeUpdate={(e) => {
           const t = e.currentTarget.currentTime;
-          setPosition(t);
+          setPlayhead({ position: t });
+          tellLockScreen();
           if (Date.now() - lastSaveRef.current > 3000) {
             lastSaveRef.current = Date.now();
             savePlayback(t);
           }
         }}
         onLoadedMetadata={(e) => {
-          setDuration(e.currentTarget.duration);
+          setPlayhead({ duration: e.currentTarget.duration });
           if (pendingRestoreRef.current !== null) {
             const t = Math.min(pendingRestoreRef.current, e.currentTarget.duration || pendingRestoreRef.current);
             e.currentTarget.currentTime = t;
-            setPosition(t);
+            setPlayhead({ position: t });
             pendingRestoreRef.current = null;
             // the song was already playing on the front page: keep it going
             if (sessionStorage.getItem("mp.keepPlaying")) {

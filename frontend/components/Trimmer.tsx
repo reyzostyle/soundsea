@@ -133,14 +133,14 @@ export default function Trimmer({
       ctx.globalAlpha = 1;
 
       // the frame: two solid ends joined by a thin rail
-      ctx.fillStyle = accent;
+      ctx.fillStyle = ink;
       ctx.fillRect(xs, y0, xe - xs, 2.5);
       ctx.fillRect(xs, y0 + h - 2.5, xe - xs, 2.5);
       const end_ = (x: number, left: boolean, held: boolean) => {
         const w = HANDLE + (held ? 3 : 0);
         ctx.beginPath();
         ctx.roundRect(left ? x - w : x, y0, w, h, left ? [9, 0, 0, 9] : [0, 9, 9, 0]);
-        ctx.fillStyle = accent;
+        ctx.fillStyle = ink;
         ctx.fill();
         // a chevron that says which way it goes
         const cx = left ? x - w / 2 : x + w / 2;
@@ -178,7 +178,7 @@ export default function Trimmer({
         ctx.font = `600 13px ${css.fontFamily}`;
         const tw = ctx.measureText(label).width + 18;
         const cx = Math.min(Math.max(d.kind === "start" ? xs : xe, tw / 2), W - tw / 2);
-        ctx.fillStyle = accent;
+        ctx.fillStyle = ink;
         ctx.beginPath();
         ctx.roundRect(cx - tw / 2, 0, tw, 23, 11.5);
         ctx.fill();

@@ -4,8 +4,8 @@ import type { MetadataRoute } from "next";
 // also what gives an iPhone room to keep the offline library around.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "SoundSea",
-    short_name: "SoundSea",
+    name: "SOUNDSEA",
+    short_name: "SOUNDSEA",
     description: "Play any YouTube, TikTok or SoundCloud link as music.",
     start_url: "/",
     display: "standalone",

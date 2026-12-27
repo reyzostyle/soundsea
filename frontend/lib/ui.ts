@@ -14,5 +14,5 @@ export const ui = {
     "flex h-12 items-center gap-2 rounded-full bg-ink/8 px-4 transition-colors focus-within:bg-ink/12",
   fieldInput: "h-full min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted/70",
   /** a track row in any list */
-  row: "group flex items-center gap-3 rounded-xl px-3 py-2 transition-colors hover:bg-ink/6",
+  row: "group flex items-center gap-3 rounded-xl px-3 py-2 transition duration-150 hover:bg-ink/6",
 };

@@ -19,14 +19,14 @@ export default function TabBar({ view, onSelect }: { view: string; onSelect: (vi
         className="absolute top-1 left-0 flex w-1/3 justify-center transition-transform duration-500 ease-[var(--spring)]"
         style={{ transform: `translateX(${at * 100}%)` }}
       >
-        <span className="h-8 w-16 rounded-full bg-accent-soft" />
+        <span className="h-8 w-16 rounded-full bg-ink/12" />
       </span>
       {TABS.map(({ id, label, icon: Icon }, i) => (
         <button
           key={id}
           onClick={() => onSelect(id)}
           aria-current={at === i ? "page" : undefined}
-          className={`relative flex flex-col items-center gap-1 pb-1.5 text-[11px] font-medium ${at === i ? "text-accent" : "text-muted"}`}
+          className={`relative flex flex-col items-center gap-1 pb-1.5 text-[11px] font-medium ${at === i ? "text-ink" : "text-muted"}`}
         >
           <span className="flex h-8 items-center">
             <Icon className="h-[22px] w-[22px]" />

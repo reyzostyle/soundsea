@@ -25,7 +25,7 @@ export default function AuthButton() {
           // eslint-disable-next-line @next/next/no-img-element
           <img src={avatar} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
         ) : (
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ink/10 text-sm font-semibold text-ink">
             {name.charAt(0).toUpperCase()}
           </div>
         )}
@@ -49,7 +49,7 @@ export default function AuthButton() {
     <div>
       <button
         onClick={signInWithGoogle}
-        className={`w-full ${ui.btnPrimary} !bg-ink !text-app hover:!opacity-90`}
+        className={`w-full ${ui.btnPrimary}`}
       >
         <GoogleIcon className="h-4 w-4" />
         Continue with Google

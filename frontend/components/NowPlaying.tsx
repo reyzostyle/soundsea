@@ -1,25 +1,26 @@
 "use client";
 
-import { CSSProperties, useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { RepeatMode, Track } from "@/lib/types";
-import { formatTime } from "@/lib/format";
+import { PlayOrder, RepeatMode, Track } from "@/lib/types";
 import TrackCover from "./TrackCover";
+import Glow from "./Glow";
+import { orderLabel, repeatLabel } from "./PlayerBar";
+import { Clock, SeekBar } from "./SeekBar";
 import { ui } from "@/lib/ui";
-import { ChevronDownIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, RepeatIcon, RepeatOneIcon, ScissorsIcon, ShuffleIcon } from "./Icons";
+import { ChevronDownIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon, RepeatIcon, RepeatOneIcon, ScissorsIcon, ShuffleIcon, UpwardIcon } from "./Icons";
 
 // The full-screen player, for phones. The cover grows out of the bar at the bottom, the
-// rest rises after it over frosted glass; a swipe down puts it all back.
+// rest rises after it; a swipe down puts it all back. Only position and opacity move and
+// nothing here is blurred, so a phone can keep up.
 
 const SPRING = "cubic-bezier(0.32, 0.72, 0, 1)";
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 export default function NowPlaying({
   track,
   isPlaying,
-  position,
-  duration,
   repeat,
-  shuffle,
+  order,
   onClose: gone,
   onStudio,
   onTogglePlay,
@@ -27,14 +28,12 @@ export default function NowPlaying({
   onNext,
   onSeek,
   onCycleRepeat,
-  onToggleShuffle,
+  onCycleOrder,
 }: {
   track: Track;
   isPlaying: boolean;
-  position: number;
-  duration: number;
   repeat: RepeatMode;
-  shuffle: boolean;
+  order: PlayOrder;
   onClose: () => void;
   onStudio: () => void;
   onTogglePlay: () => void;
@@ -42,11 +41,8 @@ export default function NowPlaying({
   onNext: () => void;
   onSeek: (seconds: number) => void;
   onCycleRepeat: () => void;
-  onToggleShuffle: () => void;
+  onCycleOrder: () => void;
 }) {
-  const total = duration || track.duration || 0;
-  const pct = total ? Math.min(100, (position / total) * 100) : 0;
-
   const root = useRef<HTMLDivElement>(null);
   const glass = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -137,11 +133,8 @@ export default function NowPlaying({
 
   return createPortal(
     <div ref={root} {...pull} role="dialog" aria-modal="true" aria-label="Player" className="fixed inset-0 z-[70] touch-none overflow-hidden select-none">
-      <div ref={glass} className="glass absolute inset-0 overflow-hidden">
-        {track.thumbnail && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img key={track.id} src={track.thumbnail} alt="" aria-hidden className="cover-glow anim-fade" />
-        )}
+      <div ref={glass} className="absolute inset-0 bg-app will-change-[opacity]">
+        <Glow src={track.thumbnail} />
       </div>
       <div ref={body} className="relative flex h-full flex-col pt-[env(safe-area-inset-top)] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <div data-rise className="flex items-center justify-between px-4 py-3">
@@ -154,7 +147,7 @@ export default function NowPlaying({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col justify-center gap-8 px-6">
-        <div ref={cover} className="mx-auto aspect-square w-full max-w-sm origin-top-left">
+        <div ref={cover} className="mx-auto aspect-square w-full max-w-sm origin-top-left will-change-transform">
           <TrackCover track={track} className="h-full w-full rounded-3xl shadow-2xl" />
         </div>
 
@@ -163,30 +156,21 @@ export default function NowPlaying({
         </div>
 
         <div data-rise>
-          <input
-            type="range"
-            min={0}
-            max={total || 1}
-            step={0.1}
-            value={Math.min(position, total || 0)}
-            onChange={(e) => onSeek(parseFloat(e.target.value))}
-            className="h-5 w-full"
-            aria-label="Seek"
-            style={{ "--fill": `${pct}%` } as CSSProperties}
-          />
+          <SeekBar track={track} onSeek={onSeek} className="h-5 w-full" />
           <div className="mt-1 flex justify-between text-xs text-muted tabular-nums">
-            <span>{formatTime(position)}</span>
-            <span>{formatTime(total || null)}</span>
+            <span><Clock track={track} show="now" /></span>
+            <span><Clock track={track} show="total" /></span>
           </div>
         </div>
 
         <div data-rise className="flex items-center justify-between">
           <button
-            onClick={onToggleShuffle}
-            aria-label="Shuffle"
-            className={`rounded-full p-3 ${shuffle ? "text-accent" : "text-muted"}`}
+            onClick={onCycleOrder}
+            title={orderLabel[order]}
+            aria-label={orderLabel[order]}
+            className={`rounded-full p-3 ${order === "down" ? "text-muted hover:text-ink" : "text-accent"}`}
           >
-            <ShuffleIcon className="h-5 w-5" />
+            {order === "up" ? <UpwardIcon className="h-5 w-5" /> : <ShuffleIcon className="h-5 w-5" />}
           </button>
           <button onClick={onPrev} aria-label="Previous track" className="rounded-full p-3 text-ink">
             <PrevIcon className="h-7 w-7" />
@@ -196,14 +180,14 @@ export default function NowPlaying({
             aria-label={isPlaying ? "Pause" : "Play"}
             className="flex h-16 w-16 items-center justify-center rounded-full bg-brand text-on-brand"
           >
-            {isPlaying ? <PauseIcon className="h-7 w-7" /> : <PlayIcon className="h-7 w-7 translate-x-0.5" />}
+            {isPlaying ? <PauseIcon className="h-7 w-7" /> : <PlayIcon className="h-7 w-7" />}
           </button>
           <button onClick={onNext} aria-label="Next track" className="rounded-full p-3 text-ink">
             <NextIcon className="h-7 w-7" />
           </button>
           <button
             onClick={onCycleRepeat}
-            aria-label="Repeat"
+            aria-label={repeatLabel[repeat]}
             className={`rounded-full p-3 ${repeat === "off" ? "text-muted" : "text-accent"}`}
           >
             {repeat === "one" ? <RepeatOneIcon className="h-5 w-5" /> : <RepeatIcon className="h-5 w-5" />}

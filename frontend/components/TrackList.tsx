@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Playlist, Track } from "@/lib/types";
 import { formatTime } from "@/lib/format";
@@ -169,7 +169,7 @@ function TrackActionSheet({
   );
 }
 
-export default function TrackList({
+export default memo(function TrackList({
   tracks,
   jobs = [],
   onDismissJob,
@@ -269,12 +269,14 @@ export default function TrackList({
                   ? isDragged
                     ? "relative z-10 scale-[1.01] rounded-lg bg-elevated shadow-lg transition-none"
                     : "transition-transform duration-150 ease-out"
-                  : ""
+                  : isPlaylistView
+                    ? ""
+                    : "[contain-intrinsic-size:auto_64px] [content-visibility:auto]"
               }
               style={drag ? { transform: `translateY(${isDragged ? drag.dy : rowShift(index)}px)` } : undefined}
             >
               <div
-                className={`cursor-pointer ${ui.row} ${isCurrent ? "bg-ink/8" : ""} ${unavailableIds?.has(t.id) ? "opacity-40" : ""}`}
+                className={`cursor-pointer active:scale-[0.985] ${ui.row} ${isCurrent ? "bg-ink/8" : ""} ${unavailableIds?.has(t.id) ? "opacity-40" : ""}`}
                 onClick={() => (isCurrent ? onTogglePlay() : onPlay(t.id))}
               >
                 {canDrag && (
@@ -368,4 +370,4 @@ export default function TrackList({
       )}
     </>
   );
-}
+});

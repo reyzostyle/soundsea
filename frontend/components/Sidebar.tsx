@@ -91,7 +91,7 @@ export default function Sidebar({
 
   const itemClass = (active: boolean) =>
     `flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors ${
-      active ? "bg-accent-soft text-accent" : "text-muted hover:bg-ink/6 hover:text-ink"
+      active ? "bg-ink/10 text-ink" : "text-muted hover:bg-ink/6 hover:text-ink"
     }`;
 
   const inputClass =
@@ -103,8 +103,8 @@ export default function Sidebar({
         className={`no-scrollbar hidden w-60 shrink-0 flex-col gap-1 overflow-y-auto p-3 pt-8 pb-[calc(var(--dock,0px)+1rem)] md:flex ${drag ? "select-none" : ""}`}
       >
         <div className="mb-6 flex items-center gap-2.5 px-3">
-          <LogoMark className="h-7 w-7 text-accent" />
-          <span className="text-lg font-semibold tracking-tight text-ink">SoundSea</span>
+          <LogoMark className="h-7 w-7 text-ink" />
+          <span className="text-[17px] font-semibold tracking-[0.02em] text-ink">SOUNDSEA</span>
         </div>
 
         <button className={itemClass(view === "library")} onClick={() => onSelectView("library")}>

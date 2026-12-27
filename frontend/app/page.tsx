@@ -4,10 +4,10 @@ import { DESCRIPTION, FAQ, SITE_URL } from "@/lib/front";
 const data = {
   "@context": "https://schema.org",
   "@graph": [
-    { "@type": "WebSite", name: "SoundSea", url: SITE_URL },
+    { "@type": "WebSite", name: "SOUNDSEA", url: SITE_URL },
     {
       "@type": "WebApplication",
-      name: "SoundSea",
+      name: "SOUNDSEA",
       url: SITE_URL,
       description: DESCRIPTION,
       applicationCategory: "MultimediaApplication",

@@ -1,4 +1,4 @@
-// SoundSea service worker: the app opens and saved tracks play without a connection
+// SOUNDSEA service worker: the app opens and saved tracks play without a connection
 // (a basement gym is the whole point).
 //
 // - App shell: the page is network-first with the last copy as fallback; Next's
@@ -9,7 +9,7 @@
 //   proper 206 slice, so seeking works offline too. Offline, a fade/gap variant falls
 //   back to the plain file.
 
-const SHELL = "soundsea-shell-v4";
+const SHELL = "soundsea-shell-v5";
 const AUDIO = "soundsea-audio-v1";
 const AUDIO_PATH = /\/api\/audio\/[a-f0-9]{16}\.mp3$/;
 

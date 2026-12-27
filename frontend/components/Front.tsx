@@ -5,12 +5,10 @@ import { audioUrl } from "@/lib/api";
 import { fetchTrack } from "@/lib/fetchTrack";
 import { Track } from "@/lib/types";
 import { createSea, Sea } from "@/lib/sea";
-import { DEMO_PEAKS, FAQ, SLOGAN } from "@/lib/front";
-import { SPEEDS, SpeedName } from "@/lib/studio";
-import { formatTime } from "@/lib/format";
-import Trimmer from "./Trimmer";
-import { ArrowUpIcon, LogoMark, NextIcon, PauseIcon, PlayIcon, PrevIcon, XIcon } from "./Icons";
-import { Equalizer, Segmented } from "./ui";
+import { SLOGAN } from "@/lib/front";
+import { useDemo } from "@/lib/useDemo";
+import { CutPanel, Footer, LibraryPanel, LockPanel, Questions } from "./FrontPanels";
+import { ArrowUpIcon, LogoMark, PauseIcon, PlayIcon, XIcon } from "./Icons";
 
 const HORIZON = 0.44;
 const RAFT = 0.6; // where the paste field floats
@@ -19,7 +17,8 @@ const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfA
 const NOTES = [220, 261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25];
 
 const pill = "inline-flex h-11 items-center justify-center rounded-full px-5 text-sm font-semibold transition active:scale-[0.97]";
-const main = `${pill} bg-accent text-on-brand hover:bg-brand-hover`;
+const main = `${pill} bg-brand text-on-brand hover:bg-brand-hover`;
+const quiet = `${pill} bg-white/12 shadow-[inset_0_1px_0_rgba(255,255,255,.14)] hover:bg-white/18`;
 
 export default function Front({ onOpen }: { onOpen: (opts?: { signIn?: boolean; keep?: { track: Track; position: number; playing: boolean } }) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -33,6 +32,9 @@ export default function Front({ onOpen }: { onOpen: (opts?: { signIn?: boolean; 
   const [track, setTrack] = useState<Track | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
+  const demo = useDemo(() => audioRef.current?.pause());
+  const quietDemo = useRef(demo.stop);
+  quietDemo.current = demo.stop;
   const stateRef = useRef({ state, since: 0 });
   if (stateRef.current.state !== state) stateRef.current = { state, since: performance.now() };
 
@@ -42,19 +44,31 @@ export default function Front({ onOpen }: { onOpen: (opts?: { signIn?: boolean; 
     seaRef.current = sea;
     const a = new Audio();
     a.crossOrigin = "anonymous"; // the song comes from another host, and the sea listens to it
-    a.onplay = () => a.src.startsWith("http") && setPlaying(true);
+    a.onplay = () => {
+      quietDemo.current();
+      if (a.src.startsWith("http")) setPlaying(true);
+    };
     a.onpause = () => setPlaying(false);
     a.onended = () => setPlaying(false);
     audioRef.current = a;
 
-    // the raft rides the water
+    // the raft rides the water, heavily: it follows with a delay and never jumps
     let frame = 0;
+    let last = performance.now();
+    const lag = { lift: 0, vLift: 0, tilt: 0, vTilt: 0 };
     const move = () => {
+      const t = performance.now();
+      const dt = Math.min(0.04, (t - last) / 1000);
+      last = t;
       const raft = raftRef.current;
       const box = canvasRef.current;
       if (raft && box && sea) {
         const { lift, tilt } = sea.float(box.clientWidth / 2, box.clientHeight * RAFT);
-        raft.style.transform = `translate3d(0, ${-lift.toFixed(2)}px, 0) rotate(${tilt.toFixed(2)}deg)`;
+        lag.vLift += ((lift - lag.lift) * 16 - lag.vLift * 8) * dt;
+        lag.lift += lag.vLift * dt;
+        lag.vTilt += ((tilt - lag.tilt) * 12 - lag.vTilt * 7) * dt;
+        lag.tilt += lag.vTilt * dt;
+        raft.style.transform = `translate3d(0, ${-lag.lift.toFixed(2)}px, 0) rotate(${lag.tilt.toFixed(3)}deg)`;
       }
       if (lineRef.current && a.duration) lineRef.current.style.transform = `scaleX(${a.currentTime / a.duration})`;
       frame = requestAnimationFrame(move);
@@ -157,15 +171,12 @@ export default function Front({ onOpen }: { onOpen: (opts?: { signIn?: boolean; 
     osc.start(now);
     osc.stop(now + 1.9);
   };
-  const lastDrop = useRef(0);
   const hoverWater = (e: React.PointerEvent) => {
-    const now = performance.now();
-    if (now - lastDrop.current < 130) return;
-    lastDrop.current = now;
     const r = canvasRef.current!.getBoundingClientRect();
     const y = e.clientY - r.top;
-    if (y > r.height * HORIZON) seaRef.current?.drop(e.clientX - r.left, y, 0.28);
+    seaRef.current?.stir(y > r.height * HORIZON * 0.9 ? { x: e.clientX - r.left, y } : null);
   };
+  const leaveWater = () => seaRef.current?.stir(null);
 
   const toggle = () => {
     const a = audioRef.current!;
@@ -184,17 +195,17 @@ export default function Front({ onOpen }: { onOpen: (opts?: { signIn?: boolean; 
   };
 
   return (
-    // the page is a dive: sky, water, then darker the further down you go
-    <div className="night bg-[linear-gradient(#03101f_0,#03101f_100svh,#020912_70%,#000)] text-white selection:bg-accent selection:text-black">
-      <section className="relative h-svh min-h-[600px] overflow-hidden bg-[linear-gradient(#000,#020a14_44%)]" onPointerDown={touchWater} onPointerMove={hoverWater}>
+    // the page is a dive: sky, water, and black below it, the colour the app goes on with
+    <div className="night bg-[linear-gradient(#03060a_0,#03060a_100svh,#000_170svh)] text-white selection:bg-accent selection:text-black">
+      <section className="relative h-svh min-h-[600px] overflow-hidden bg-black" onPointerDown={touchWater} onPointerMove={hoverWater} onPointerLeave={leaveWater} onPointerUp={(e) => e.pointerType !== "mouse" && leaveWater()} onPointerCancel={leaveWater}>
         <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden />
 
         <header className="absolute inset-x-0 top-0 flex items-center justify-between px-5 pt-[max(1rem,env(safe-area-inset-top))] md:px-8">
-          <span className="flex items-center gap-2.5 text-lg font-semibold tracking-tight">
-            <LogoMark className="h-7 w-7 text-accent" />
-            SoundSea
+          <span className="flex items-center gap-2.5 text-[17px] font-semibold tracking-[0.02em]">
+            <LogoMark className="h-7 w-7" />
+            SOUNDSEA
           </span>
-          <button onClick={() => onOpen({ signIn: true })} className={`${pill} glass`}>
+          <button onClick={() => onOpen({ signIn: true })} className={quiet}>
             Sign in
           </button>
         </header>
@@ -256,7 +267,7 @@ export default function Front({ onOpen }: { onOpen: (opts?: { signIn?: boolean; 
                   className="h-full min-w-0 flex-1 bg-transparent pl-7 text-[17px] outline-none placeholder:text-white/70"
                 />
                 {state === "loading" ? null : link.trim() ? (
-                  <button type="submit" aria-label="Play" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-accent text-on-brand">
+                  <button type="submit" aria-label="Play" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand">
                     <ArrowUpIcon className="h-5 w-5" />
                   </button>
                 ) : (
@@ -273,149 +284,20 @@ export default function Front({ onOpen }: { onOpen: (opts?: { signIn?: boolean; 
         </div>
 
         <div className="absolute inset-x-0 bottom-[max(2rem,env(safe-area-inset-bottom))] flex justify-center" onPointerDown={(e) => e.stopPropagation()}>
-          <button onClick={() => (track ? keep() : onOpen())} className={`${pill} glass h-12 px-6`}>
+          <button onClick={() => (track ? keep() : onOpen())} className={`${quiet} h-12 px-6`}>
             Start listening
           </button>
         </div>
       </section>
 
       <section className="mx-auto grid max-w-6xl gap-3 px-3 pt-6 md:grid-cols-2 md:gap-4 md:px-6 md:pt-10">
-        <CutPanel />
-        <LockPanel />
-        <LibraryPanel />
+        <CutPanel demo={demo} />
+        <LockPanel demo={demo} />
+        <LibraryPanel demo={demo} />
       </section>
 
-      <section className="mx-auto grid max-w-6xl gap-x-12 px-5 py-14 md:grid-cols-2 md:px-8 md:py-20">
-        {FAQ.map((f) => (
-          <details key={f.q} className="group border-b border-white/12 py-5">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-6 text-lg font-medium tracking-tight [&::-webkit-details-marker]:hidden">
-              {f.q}
-              <span aria-hidden className="text-2xl font-light text-accent transition-transform group-open:rotate-45">+</span>
-            </summary>
-            <p className="mt-3 max-w-xl leading-relaxed text-pretty text-white/70">{f.a}</p>
-          </details>
-        ))}
-      </section>
-
-      <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-5 pb-10 text-sm text-white/60 md:px-8">
-        <span className="flex items-center gap-2.5 text-base font-semibold text-white">
-          <LogoMark className="h-6 w-6 text-accent" />
-          SoundSea
-        </span>
-        <a href="https://discord.gg/VPQ3xncf5Q" target="_blank" rel="noopener noreferrer" className="hover:text-white">
-          Discord
-        </a>
-        <button onClick={() => onOpen()} className={`${main} h-12 px-6 max-md:w-full`}>
-          Start listening
-        </button>
-      </footer>
-    </div>
-  );
-}
-
-const panel = "relative overflow-hidden rounded-[32px] bg-[linear-gradient(160deg,rgba(34,184,255,.2),rgba(34,184,255,.05)_55%)] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,.16),inset_0_0_0_1px_rgba(255,255,255,.06)] md:p-9";
-const heading = "text-[clamp(1.75rem,3.4vw,2.75rem)] leading-[1.05] font-semibold tracking-[-0.035em] text-balance";
-
-function CutPanel() {
-  const [cut, setCut] = useState({ start: 41, end: 118 });
-  const [speed, setSpeed] = useState<SpeedName>("normal");
-  const head = useRef(41);
-  return (
-    <div className={`${panel} md:col-span-2`}>
-      <div className="flex items-end justify-between gap-6">
-        <h2 className={heading}>Keep only the good part.</h2>
-        <span className="text-2xl font-medium text-accent tabular-nums md:text-4xl">{formatTime((cut.end - cut.start) / SPEEDS[speed])}</span>
-      </div>
-      <div className="-mx-3 mt-4 md:mt-6">
-        <Trimmer
-          peaks={DEMO_PEAKS}
-          duration={174}
-          start={cut.start}
-          end={cut.end}
-          playing={false}
-          getPlayhead={() => head.current}
-          onTrim={(start, end) => {
-            head.current = Math.min(Math.max(head.current, start), end);
-            setCut({ start, end });
-          }}
-          onSeek={(t) => {
-            head.current = t;
-            setCut((c) => ({ ...c }));
-          }}
-          className="h-40 md:h-52"
-        />
-      </div>
-      <div className="mx-auto mt-6 max-w-md">
-        <Segmented
-          wide
-          value={speed}
-          onChange={setSpeed}
-          options={[
-            { value: "slowed", label: "Slowed" },
-            { value: "normal", label: "Normal" },
-            { value: "fast", label: "Sped up" },
-          ]}
-        />
-      </div>
-    </div>
-  );
-}
-
-/** a made-up cover: the mark's waves in one of the sea's colours */
-function Cover({ hue, className }: { hue: number; className: string }) {
-  return (
-    <span className={`flex shrink-0 items-center justify-center overflow-hidden ${className}`} style={{ background: `linear-gradient(150deg, hsl(${hue} 90% 62%), hsl(${hue + 24} 85% 28%))` }}>
-      <LogoMark className="h-3/5 w-3/5 text-white" />
-    </span>
-  );
-}
-
-function LockPanel() {
-  return (
-    <div className={`${panel} flex flex-col justify-between gap-10`}>
-      <h2 className={heading}>Plays in your pocket, even with no signal.</h2>
-      <div className="glass rounded-[28px] p-5" aria-hidden>
-        <div className="flex items-center gap-3.5">
-          <Cover hue={204} className="h-14 w-14 rounded-2xl" />
-          <span className="min-w-0 flex-1 truncate font-semibold">Night drive (slowed)</span>
-          <Equalizer playing className="text-accent" />
-        </div>
-        <span className="mt-5 block h-1.5 overflow-hidden rounded-full bg-white/20">
-          <span className="block h-full w-2/5 rounded-full bg-white" />
-        </span>
-        <div className="mt-5 flex items-center justify-center gap-10">
-          <PrevIcon className="h-8 w-8" />
-          <PauseIcon className="h-10 w-10" />
-          <NextIcon className="h-8 w-8" />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const ROWS = [
-  { title: "Night drive (slowed)", from: "TikTok", time: 134, hue: 204 },
-  { title: "Last set", from: "SoundCloud", time: 171, hue: 178 },
-  { title: "4 AM (sped up + reverb)", from: "YouTube", time: 98, hue: 226 },
-  { title: "Undertow", from: "TikTok", time: 61, hue: 252 },
-];
-
-function LibraryPanel() {
-  return (
-    <div className={`${panel} flex flex-col justify-between gap-8`}>
-      <h2 className={heading}>One library for all of it.</h2>
-      <ul className="-mx-2" aria-hidden>
-        {ROWS.map((r, i) => (
-          <li key={r.title} className={`flex items-center gap-3.5 rounded-2xl p-2 ${i ? "" : "bg-white/8"}`}>
-            <Cover hue={r.hue} className="h-12 w-12 rounded-xl" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] font-medium">{r.title}</span>
-              <span className="block text-sm text-white/60">{r.from}</span>
-            </span>
-            <span className="text-sm text-white/60 tabular-nums">{formatTime(r.time)}</span>
-          </li>
-        ))}
-      </ul>
+      <Questions />
+      <Footer onOpen={() => onOpen()} onSignIn={() => onOpen({ signIn: true })} />
     </div>
   );
 }

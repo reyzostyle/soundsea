@@ -7,6 +7,7 @@ import { audioUrl } from "@/lib/api";
 import { formatTenths } from "@/lib/format";
 import { SPEEDS, StudioPreview, StudioSettings, computePeaks, decodeTrack, editSuffix, speedName } from "@/lib/studio";
 import TrackCover from "./TrackCover";
+import Glow from "./Glow";
 import ConfirmDialog from "./ConfirmDialog";
 import Slider from "./Slider";
 import Trimmer from "./Trimmer";
@@ -93,8 +94,12 @@ export default function StudioEditor({
   };
   const toggle = () => {
     if (!s) return;
-    if (preview.current?.playing) stop();
-    else play(s, head.current >= s.end - 0.1 || head.current < s.start ? s.start : head.current);
+    if (preview.current?.playing) {
+      const silent = preview.current.stuck;
+      stop();
+      if (!silent) return;
+    }
+    play(s, head.current >= s.end - 0.1 || head.current < s.start ? s.start : head.current);
   };
 
   // speed, bass and reverb are heard at once; fades restart from where it is
@@ -192,10 +197,7 @@ export default function StudioEditor({
       data-leaving={leaving}
       className="anim-sheet fixed inset-0 z-[70] flex touch-pan-y flex-col overflow-hidden overscroll-none bg-app"
     >
-      {track.thumbnail && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={track.thumbnail} alt="" aria-hidden className="cover-glow" />
-      )}
+      <Glow src={track.thumbnail} />
 
       <header className="relative flex shrink-0 items-center justify-between px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 md:px-8">
         <button onClick={leave} className={ui.btnIcon} aria-label="Close">
@@ -264,7 +266,7 @@ export default function StudioEditor({
                   disabled={!s}
                   aria-label="Fine-tune"
                   aria-expanded={tuning}
-                  className={`flex h-11 w-11 items-center justify-center rounded-full ${tuning ? "bg-accent-soft text-accent" : "text-muted hover:text-ink"}`}
+                  className={`flex h-11 w-11 items-center justify-center rounded-full ${tuning ? "bg-ink/14 text-ink" : "text-muted hover:text-ink"}`}
                 >
                   <SlidersIcon className="h-6 w-6" />
                 </button>
@@ -274,7 +276,7 @@ export default function StudioEditor({
                   aria-label={playing ? "Pause" : "Play"}
                   className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-brand text-on-brand transition disabled:opacity-40"
                 >
-                  {playing ? <PauseIcon className="h-7 w-7" /> : <PlayIcon className="h-7 w-7 translate-x-0.5" />}
+                  {playing ? <PauseIcon className="h-7 w-7" /> : <PlayIcon className="h-7 w-7" />}
                 </button>
                 {dirty && s && (
                   <button

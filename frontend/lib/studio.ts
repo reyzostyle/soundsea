@@ -61,81 +61,122 @@ export function computePeaks(buffer: AudioBuffer, count: number): Float32Array {
 }
 
 // Same shape as the server's impulse response: 2.5s of exponentially decaying noise.
-function impulse(ctx: BaseAudioContext): AudioBuffer {
-  const len = Math.round(ctx.sampleRate * 2.5);
-  const ir = ctx.createBuffer(2, len, ctx.sampleRate);
-  for (let c = 0; c < 2; c++) {
-    const ch = ir.getChannelData(c);
-    for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 4);
+const impulses = new Map<number, AudioBuffer>();
+function impulse(rate: number): AudioBuffer {
+  let ir = impulses.get(rate);
+  if (!ir) {
+    const len = Math.round(rate * 2.5);
+    ir = new AudioBuffer({ numberOfChannels: 2, length: len, sampleRate: rate });
+    for (let c = 0; c < 2; c++) {
+      const ch = ir.getChannelData(c);
+      for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 4);
+    }
+    impulses.set(rate, ir);
   }
   return ir;
-}
-
-let sharedCtx: AudioContext | null = null;
-function audioContext(): AudioContext {
-  if (!sharedCtx) sharedCtx = new AudioContext();
-  return sharedCtx;
 }
 
 export async function decodeTrack(url: string): Promise<AudioBuffer> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(res.status === 404 ? "The audio file for this track is gone from the server." : "Could not load the audio.");
-  return audioContext().decodeAudioData(await res.arrayBuffer());
+  // decoding needs no sound output, so nothing is opened before the first tap on play
+  return new OfflineAudioContext(2, 1, 44100).decodeAudioData(await res.arrayBuffer());
 }
+
+type Graph = {
+  ctx: AudioContext;
+  born: number;
+  shelf: BiquadFilterNode;
+  dry: GainNode;
+  wet: GainNode;
+  fade: GainNode;
+};
 
 /**
  * Live preview of an edit. This plays a decoded buffer through its own Web Audio
  * graph and never touches the main <audio> player, so background playback on iOS
  * is unaffected: the studio is a foreground screen anyway.
+ *
+ * The audio output is opened inside the tap on play, and opened again if the browser
+ * has put it to sleep (another app, a call, headphones, a tab left alone). A sleeping
+ * output reports no error, it is just silent.
  */
 export class StudioPreview {
-  private ctx = audioContext();
+  private g: Graph | null = null;
   private source: AudioBufferSourceNode | null = null;
-  private shelf = this.ctx.createBiquadFilter();
-  private dry = this.ctx.createGain();
-  private wet = this.ctx.createGain();
-  private convolver = this.ctx.createConvolver();
-  private fade = this.ctx.createGain();
-  private limiter = this.ctx.createDynamicsCompressor();
   // playhead bookkeeping, so position stays right while speed changes mid-play
   private anchorCtxTime = 0;
   private anchorPos = 0;
   private rate = 1;
   private endPos = 0;
 
-  constructor(private buffer: AudioBuffer) {
-    this.shelf.type = "lowshelf";
-    this.shelf.frequency.value = 100;
-    this.convolver.buffer = impulse(this.ctx);
-    this.limiter.threshold.value = -1;
-    this.limiter.ratio.value = 20;
-    this.shelf.connect(this.dry).connect(this.fade);
-    this.shelf.connect(this.convolver).connect(this.wet).connect(this.fade);
-    this.fade.connect(this.limiter).connect(this.ctx.destination);
+  constructor(private buffer: AudioBuffer | null = null) {}
+
+  get ready() {
+    return this.buffer !== null;
+  }
+  setBuffer(buffer: AudioBuffer) {
+    this.buffer = buffer;
+  }
+  /** open the output now, inside a tap, for a sound that comes a moment later */
+  wake() {
+    this.open();
+  }
+
+  private open(): Graph {
+    const old = this.g;
+    if (old && (old.ctx.state === "running" || performance.now() - old.born < 800)) return old;
+    void old?.ctx.close().catch(() => {});
+    // on an iPhone the ring switch mutes Web Audio unless the page says it plays music
+    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    if (session) session.type = "playback";
+    const ctx = new AudioContext();
+    const shelf = ctx.createBiquadFilter();
+    shelf.type = "lowshelf";
+    shelf.frequency.value = 100;
+    const convolver = ctx.createConvolver();
+    convolver.buffer = impulse(ctx.sampleRate);
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -1;
+    limiter.ratio.value = 20;
+    const dry = ctx.createGain();
+    const wet = ctx.createGain();
+    const fade = ctx.createGain();
+    shelf.connect(dry).connect(fade);
+    shelf.connect(convolver).connect(wet).connect(fade);
+    fade.connect(limiter).connect(ctx.destination);
+    void ctx.resume().catch(() => {});
+    this.g = { ctx, born: performance.now(), shelf, dry, wet, fade };
+    return this.g;
   }
 
   get playing() {
     return this.source !== null;
   }
 
+  /** started, but the output fell asleep: nothing is heard */
+  get stuck() {
+    return !!this.source && !!this.g && this.g.ctx.state !== "running" && performance.now() - this.g.born > 800;
+  }
+
   play(s: StudioSettings, from: number, onEnded: () => void) {
     this.stop();
-    void this.ctx.resume();
+    const { ctx, shelf, fade } = this.open();
     const startAt = Math.min(Math.max(from, s.start), s.end - 0.05);
-    const src = this.ctx.createBufferSource();
+    const src = ctx.createBufferSource();
     src.buffer = this.buffer;
-    src.connect(this.shelf);
+    src.connect(shelf);
     this.source = src;
     this.apply(s);
 
-    const now = this.ctx.currentTime;
+    const now = ctx.currentTime;
     this.anchorCtxTime = now;
     this.anchorPos = startAt;
     this.endPos = s.end;
 
     // fades are scheduled in real (output) time
     const outLeft = (s.end - startAt) / s.speed;
-    const g = this.fade.gain;
+    const g = fade.gain;
     g.cancelScheduledValues(now);
     const intoFadeIn = (startAt - s.start) / s.speed;
     if (s.fadeIn > 0 && intoFadeIn < s.fadeIn) {
@@ -161,22 +202,24 @@ export class StudioPreview {
 
   /** Speed, bass and reverb follow the controls live; trim and fades need a restart. */
   apply(s: StudioSettings) {
-    const now = this.ctx.currentTime;
+    if (!this.g) return;
+    const { ctx, shelf, dry, wet } = this.g;
+    const now = ctx.currentTime;
     if (this.source) {
       this.anchorPos = this.position();
       this.anchorCtxTime = now;
       this.source.playbackRate.setValueAtTime(s.speed, now);
     }
     this.rate = s.speed;
-    this.shelf.gain.setValueAtTime(s.bass, now);
-    this.dry.gain.setValueAtTime(1 - s.reverb * 0.35, now);
-    this.wet.gain.setValueAtTime(s.reverb * 0.5, now);
+    shelf.gain.setValueAtTime(s.bass, now);
+    dry.gain.setValueAtTime(1 - s.reverb * 0.35, now);
+    wet.gain.setValueAtTime(s.reverb * 0.5, now);
   }
 
   /** Current position in the original file's seconds. */
   position(): number {
-    if (!this.source) return this.anchorPos;
-    return Math.min(this.endPos, this.anchorPos + (this.ctx.currentTime - this.anchorCtxTime) * this.rate);
+    if (!this.source || !this.g) return this.anchorPos;
+    return Math.min(this.endPos, this.anchorPos + (this.g.ctx.currentTime - this.anchorCtxTime) * this.rate);
   }
 
   stop() {
@@ -193,7 +236,7 @@ export class StudioPreview {
 
   dispose() {
     this.stop();
-    this.fade.disconnect();
-    this.limiter.disconnect();
+    void this.g?.ctx.close().catch(() => {});
+    this.g = null;
   }
 }
