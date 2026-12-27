@@ -3,10 +3,10 @@ const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
+const { UserError, readLink, getTrack } = require("./sources");
 
 const PORT = process.env.PORT || 4000;
 const DOWNLOADS_DIR = path.join(__dirname, "public", "downloads");
-const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 const COOKIES_FILE = path.join("/tmp", "yt-cookies.txt");
 
 fs.mkdirSync(DOWNLOADS_DIR, { recursive: true });
@@ -32,53 +32,6 @@ app.use((req, res, next) => {
   if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
 });
-
-const ALLOWED_HOSTS = [/(^|\.)youtube\.com$/i, /^youtu\.be$/i, /(^|\.)tiktok\.com$/i];
-
-function validateUrl(raw) {
-  if (typeof raw !== "string") return null;
-  let url;
-  try {
-    url = new URL(raw.trim());
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  if (!ALLOWED_HOSTS.some((re) => re.test(url.hostname))) return null;
-  return url.toString();
-}
-
-const TIKTOK_MUSIC_HINT =
-  "This is a TikTok music link. Open a video that uses this sound (for example the first one on the music page) and paste that video's link instead.";
-
-const isTikTokHost = (hostname) => /(^|\.)tiktok\.com$/i.test(hostname);
-
-// TikTok share links (vm.tiktok.com, /t/...) are short redirects, so follow them to
-// tell a music/sound page apart from a normal video before handing off to yt-dlp.
-async function resolveFinalUrl(url) {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    const r = await fetch(url, {
-      redirect: "follow",
-      signal: controller.signal,
-      headers: { "User-Agent": "Mozilla/5.0" },
-    });
-    clearTimeout(timer);
-    return r.url || url;
-  } catch {
-    return url;
-  }
-}
-
-function isTikTokMusicUrl(finalUrl) {
-  try {
-    const u = new URL(finalUrl);
-    return isTikTokHost(u.hostname) && /\/music\//i.test(u.pathname);
-  } catch {
-    return false;
-  }
-}
 
 // TikTok thumbnail links are signed and expire after a few days, so a stored URL
 // turns into a broken image. Fetch the picture once, center-crop it to a small
@@ -121,132 +74,86 @@ async function thumbnailToDataUrl(src) {
   }
 }
 
-function cookieArgs() {
-  // datacenter IP is flagged: cookies pass the bot check, and the "tv"
-  // client avoids the SABR-only streaming that skips web_safari formats
-  return fs.existsSync(COOKIES_FILE)
-    ? ["--cookies", COOKIES_FILE, "--extractor-args", "youtube:player_client=tv"]
-    : [];
+// What has already been fetched, by link: pasting the same song again is instant and
+// doesn't bother the site it came from. Lives next to the audio, so it survives deploys.
+const INDEX_FILE = path.join(DOWNLOADS_DIR, "index.json");
+let index = {};
+try {
+  index = JSON.parse(fs.readFileSync(INDEX_FILE, "utf8"));
+} catch {}
+let indexTimer = null;
+function remember(key, track) {
+  index[key] = track;
+  clearTimeout(indexTimer);
+  indexTimer = setTimeout(() => {
+    const tmp = `${INDEX_FILE}.tmp`;
+    fs.writeFile(tmp, JSON.stringify(index), (e) => !e && fs.rename(tmp, INDEX_FILE, () => {}));
+  }, 500);
+}
+
+// two people (or two taps) asking for the same link share one download
+const inFlight = new Map();
+
+function fetchTrack(link) {
+  const known = index[link.key];
+  if (known && fs.existsSync(path.join(DOWNLOADS_DIR, known.filename))) return Promise.resolve(known);
+  if (inFlight.has(link.key)) return inFlight.get(link.key);
+  const job = (async () => {
+    const t = await getTrack(link, DOWNLOADS_DIR, COOKIES_FILE);
+    const [thumbnail, real] = await Promise.all([
+      thumbnailToDataUrl(t.thumbnail),
+      probeDuration(path.join(DOWNLOADS_DIR, t.filename)),
+    ]);
+    const track = { ...t, duration: real ?? t.duration, thumbnail: thumbnail || t.thumbnail };
+    remember(link.key, track);
+    return track;
+  })().finally(() => inFlight.delete(link.key));
+  inFlight.set(link.key, job);
+  return job;
 }
 
 app.post("/api/download", async (req, res) => {
-  const url = validateUrl(req.body && req.body.url);
-  if (!url) {
-    return res.status(400).json({ error: "Please provide a valid YouTube or TikTok URL." });
-  }
-
-  // A TikTok music/sound page is a catalog of videos, not a single audio file. Resolve
-  // share-link redirects and stop those early with a clear hint to use a video link.
-  if (isTikTokHost(new URL(url).hostname) && isTikTokMusicUrl(await resolveFinalUrl(url))) {
-    return res.status(400).json({ error: TIKTOK_MUSIC_HINT });
-  }
-
-  const id = crypto.randomBytes(8).toString("hex");
-  const args = [
-    "-x",
-    "--audio-format", "mp3",
-    "--audio-quality", "0",
-    "--format", "bestaudio/best",
-    "--no-playlist",
-    // normalize loudness to -14 LUFS (the Spotify/YouTube standard) so tracks
-    // don't jump in volume between each other
-    "--postprocessor-args", "ffmpeg:-af loudnorm=I=-14:TP=-1.5:LRA=11",
-    // download the EJS solver scripts so deno can solve the "n" signature
-    // challenge — without it YouTube format URLs stay encrypted and only
-    // thumbnail images are returned
-    "--remote-components", "ejs:github",
-    "-j",
-    "--no-simulate",
-    "-o", path.join(DOWNLOADS_DIR, `${id}.%(ext)s`),
-  ];
-
-  args.push(...cookieArgs(), url);
-
-  const proc = spawn("yt-dlp", args);
-  let stdout = "";
-  let stderr = "";
-  proc.stdout.on("data", (chunk) => (stdout += chunk));
-  proc.stderr.on("data", (chunk) => (stderr += chunk));
-
-  const timer = setTimeout(() => proc.kill("SIGKILL"), DOWNLOAD_TIMEOUT_MS);
-
-  proc.on("error", (err) => {
-    clearTimeout(timer);
-    if (!res.headersSent) {
-      res.status(500).json({ error: `Failed to run yt-dlp: ${err.message}` });
-    }
-  });
-
-  proc.on("close", async (code) => {
-    clearTimeout(timer);
-    if (res.headersSent) return;
-
-    const filename = `${id}.mp3`;
-    const filePath = path.join(DOWNLOADS_DIR, filename);
-    if (code !== 0 || !fs.existsSync(filePath)) {
-      // full yt-dlp output in server logs for debugging
-      console.error(`yt-dlp failed (code ${code}) for ${url}\n${stderr}`);
-
-      // Fallback for a TikTok music/sound link the redirect check above missed (for
-      // example if the redirect lookup timed out): yt-dlp's sound extractor fails with
-      // "No working app info", so point the user at a video link.
-      if (isTikTokHost(new URL(url).hostname) && /No working app info is available/i.test(stderr)) {
-        return res.status(400).json({ error: TIKTOK_MUSIC_HINT });
-      }
-
-      const lines = stderr.trim().split("\n").filter(Boolean);
-      const message =
-        lines.filter((l) => l.includes("ERROR")).pop() ||
-        lines.pop() ||
-        "yt-dlp failed to download this URL.";
-      return res.status(500).json({ error: message });
-    }
-
-    let meta = {};
-    try {
-      const jsonLine = stdout.split("\n").find((l) => l.trim().startsWith("{"));
-      if (jsonLine) meta = JSON.parse(jsonLine);
-    } catch {
-      // metadata is best-effort; the file downloaded fine
-    }
-
-    const rawThumb = typeof meta.thumbnail === "string" ? meta.thumbnail : null;
-    res.json({
-      title: meta.title || "Unknown title",
-      filename,
-      duration: typeof meta.duration === "number" ? meta.duration : null,
-      thumbnail: (await thumbnailToDataUrl(rawThumb)) || rawThumb,
+  try {
+    const link = await readLink(req.body && req.body.url);
+    res.json(await fetchTrack(link));
+  } catch (e) {
+    if (!(e instanceof UserError)) console.error(e);
+    res.status(e.status || 500).json({
+      error: e instanceof UserError ? e.message : "Something broke on our side. Try again.",
+      ...(e.detail ? { detail: e.detail.slice(0, 400) } : {}),
     });
-  });
+  }
 });
 
 // Re-fetch the cover for a track whose stored thumbnail no longer loads (tracks saved
 // before covers were inlined still point at expired TikTok links). Metadata only, no
 // audio download.
-app.post("/api/thumbnail", (req, res) => {
-  const url = validateUrl(req.body && req.body.url);
-  if (!url) return res.status(400).json({ error: "Invalid URL." });
-
-  const proc = spawn("yt-dlp", ["-j", "--skip-download", "--no-playlist", ...cookieArgs(), url]);
-  let stdout = "";
-  proc.stdout.on("data", (chunk) => (stdout += chunk));
-  const timer = setTimeout(() => proc.kill("SIGKILL"), 60 * 1000);
-  proc.on("error", () => {
-    clearTimeout(timer);
-    if (!res.headersSent) res.status(500).json({ error: "yt-dlp unavailable." });
-  });
-  proc.on("close", async () => {
-    clearTimeout(timer);
-    if (res.headersSent) return;
-    let meta = {};
-    try {
-      const jsonLine = stdout.split("\n").find((l) => l.trim().startsWith("{"));
-      if (jsonLine) meta = JSON.parse(jsonLine);
-    } catch {}
-    const thumbnail = await thumbnailToDataUrl(meta.thumbnail);
+app.post("/api/thumbnail", async (req, res) => {
+  try {
+    const link = await readLink(req.body && req.body.url);
+    const known = index[link.key]?.thumbnail;
+    if (known && known.startsWith("data:")) return res.json({ thumbnail: known });
+    let src = link.search?.thumbnail || null;
+    if (!src && link.site === "youtube") src = `https://i.ytimg.com/vi/${link.key.slice(3)}/hqdefault.jpg`;
+    if (!src && link.url) {
+      const { stdout } = await new Promise((resolve) => {
+        const p = spawn("yt-dlp", ["-j", "--skip-download", "--no-playlist", link.url]);
+        let stdout = "";
+        const timer = setTimeout(() => p.kill("SIGKILL"), 60 * 1000);
+        p.stdout.on("data", (c) => (stdout += c));
+        p.on("error", () => resolve({ stdout: "" }));
+        p.on("close", () => (clearTimeout(timer), resolve({ stdout })));
+      });
+      try {
+        src = JSON.parse(stdout.split("\n").find((l) => l.startsWith("{")) || "{}").thumbnail;
+      } catch {}
+    }
+    const thumbnail = await thumbnailToDataUrl(src);
     if (!thumbnail) return res.status(404).json({ error: "No thumbnail found." });
     res.json({ thumbnail });
-  });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: "No thumbnail found." });
+  }
 });
 
 // Studio: render an edited copy of a track. The original file is never touched; the
@@ -355,7 +262,7 @@ app.get("/api/health", async (req, res) => {
     const oldest = Math.min(...names.map((n) => fs.statSync(path.join(DOWNLOADS_DIR, n)).mtimeMs));
     if (Number.isFinite(oldest)) oldestDays = Math.round((Date.now() - oldest) / 86400000);
   } catch {}
-  res.json({ ok: true, cookiesFile: fs.existsSync(COOKIES_FILE), potProvider, files, oldestDays });
+  res.json({ ok: true, node: process.version, ytdlp: ytdlpVersion, cookiesFile: fs.existsSync(COOKIES_FILE), potProvider, files, oldestDays });
 });
 
 // Playback variants: the same track faded in and out and/or followed by silence, for
@@ -461,8 +368,29 @@ app.get("/api/audio/:filename", async (req, res) => {
     servePath = (await variantPath(filename, fade, gap)) || filePath;
   }
   // sendFile supports Range requests, which makes the player seekable
-  res.sendFile(servePath);
+  // a missing variant falls back to the plain file, and that answer must not be kept
+  const asked = fade > 0 || gap > 0;
+  res.sendFile(servePath, asked && servePath === filePath ? {} : { maxAge: "30d", immutable: true });
 });
+
+// yt-dlp goes stale within weeks as sites change, which used to look like "some links
+// just stopped working" until someone redeployed. Refresh it nightly while nothing is
+// downloading. Only inside the container, where pip put it.
+let ytdlpVersion = null;
+function readVersion() {
+  const p = spawn("yt-dlp", ["--version"]);
+  p.stdout.on("data", (c) => (ytdlpVersion = String(c).trim()));
+  p.on("error", () => {});
+}
+readVersion();
+if (process.env.YTDLP_AUTO_UPDATE === "1") {
+  setInterval(() => {
+    if (inFlight.size) return;
+    const p = spawn("pip3", ["install", "-q", "-U", "yt-dlp[default]", "--break-system-packages"]);
+    p.on("error", () => {});
+    p.on("close", readVersion);
+  }, 24 * 60 * 60 * 1000).unref();
+}
 
 app.listen(PORT, () => {
   console.log(`Music player backend listening on http://localhost:${PORT}`);
