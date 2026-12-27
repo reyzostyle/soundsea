@@ -1,6 +1,6 @@
 // Everything between "someone pasted something" and "there is an mp3 on disk":
-// reading the link, tidying it into a form yt-dlp accepts, trying again a different
-// way when a site refuses, and saying in plain words what went wrong.
+// reading the link, tidying it into a form yt-dlp accepts, looking for the same song
+// elsewhere when a site refuses, and saying in plain words what went wrong.
 
 const { spawn } = require("child_process");
 const fs = require("fs");
@@ -180,7 +180,7 @@ const words = (s) =>
     .filter((w) => w.length > 1 || /\d|[^\x00-\x7f]/.test(w));
 
 // a version nobody asked for: only allowed when the song's own name says so
-const VERSIONS = ["cover", "live", "remix", "karaoke", "instrumental", "nightcore", "slowed", "sped", "reverb", "8d", "mashup", "acoustic", "reaction", "tutorial", "lesson", "hour", "loop", "bass", "edit", "drum", "piano", "guitar"];
+const VERSIONS = ["cover", "live", "remix", "karaoke", "instrumental", "nightcore", "slowed", "sped", "reverb", "8d", "mashup", "acoustic", "reaction", "tutorial", "lesson", "hour", "loop", "bass", "edit", "drum", "piano", "guitar", "extended", "compilation", "parody", "type"];
 
 function score(song, hit) {
   if (!hit.duration || !hit.title) return -1;
@@ -201,7 +201,7 @@ function score(song, hit) {
 }
 
 /** Places to get a song from when all we have is its name, best match first. */
-async function findSong(song) {
+async function findSong(song, only) {
   const q = `${song.artist} ${song.title}`.trim();
   const search = async (prefix) => {
     const r = await run(["--flat-playlist", "-j", "--socket-timeout", "15", `${prefix}8:${q}`], 25000);
@@ -218,23 +218,19 @@ async function findSong(song) {
       .map((h) => ({ url: h.webpage_url || h.url, site: prefix === "ytsearch" ? "youtube" : "soundcloud", score: score(song, h) }))
       .filter((h) => h.score > 0 && h.url)
       .sort((a, b) => b.score - a.score)
-      .slice(0, 2);
+      .slice(0, 3);
   };
-  const [yt, sc] = await Promise.all([search("ytsearch"), search("scsearch")]);
+  const [yt, sc] = await Promise.all([only === "soundcloud" ? [] : search("ytsearch"), search("scsearch")]);
   return [...yt, ...sc].sort((a, b) => b.score - a.score);
 }
 
-// The ways to ask each site, in order. YouTube refuses servers in different ways on
-// different days, so when one kind of client is turned away the next one is tried.
+// The ways to ask each site, in order. For YouTube that is the account in
+// YOUTUBE_COOKIES, then yt-dlp's own defaults; if both are refused, getTrack looks for
+// the song elsewhere instead of pushing.
 function attempts(site, cookiesFile) {
-  const cookies = fs.existsSync(cookiesFile) ? ["--cookies", cookiesFile] : null;
   if (site === "youtube") {
-    const list = [];
-    if (cookies) list.push([...cookies, "--extractor-args", "youtube:player_client=tv"]);
-    list.push([]);
-    list.push(["--extractor-args", "youtube:player_client=mweb,web_safari,android_vr"]);
-    if (cookies) list.push([...cookies, "--extractor-args", "youtube:player_client=web_music,web_safari,mweb"]);
-    return list;
+    const own = [];
+    return fs.existsSync(cookiesFile) ? [["--cookies", cookiesFile, "--extractor-args", "youtube:player_client=tv"], own] : [own];
   }
   if (site === "tiktok") {
     // first the clean sound of the post; if that file is refused, the sound inside the video
@@ -252,7 +248,7 @@ const FINAL = [
   [/DRM/i, "That track is copy protected and can't be added."],
 ];
 const SOFT = [
-  [/not a bot|LOGIN_REQUIRED|HTTP Error 429|Too Many Requests/i, "YouTube is turning us away right now. Try again in a few minutes."],
+  [/not a bot|LOGIN_REQUIRED|HTTP Error 429|Too Many Requests/i, "YouTube won't hand this one over right now. Try the same song from SoundCloud, Spotify or TikTok."],
   [/confirm your age|age.restricted|inappropriate for some/i, "That video is age restricted."],
   [/\[TikTok\].*IP address is blocked/i, "That TikTok is deleted, private or blocked in some countries."],
   [/IP address is blocked|not available in your (?:country|region)|geo.?restrict/i, "That video isn't available in the server's region."],
@@ -338,6 +334,7 @@ async function fetchAudio({ site, url }, dir, cookiesFile) {
     if (r.timedOut) break;
   }
   const err = new UserError(say(SOFT, seen) || "Couldn't get the sound from that link. Try again in a minute.", 502);
+  err.refused = /not a bot|HTTP Error 429|HTTP Error 403/i.test(seen);
   err.detail = seen.split("\n").filter((l) => l.startsWith("ERROR")).map((l) => l.slice(0, 160)).join(" | ") || last.slice(-300);
   throw err;
 }
@@ -362,28 +359,74 @@ function nameOf(site, meta, song) {
   return site === "soundcloud" && by && !title.toLowerCase().includes(by.toLowerCase()) && !/ [-–] /.test(title) ? `${by} - ${title}` : title;
 }
 
-async function getTrack(link, dir, cookiesFile) {
-  if (!link.search) {
-    const { filename, meta } = await fetchAudio(link, dir, cookiesFile);
-    return { title: nameOf(link.site, meta), filename, duration: meta.duration ?? null, thumbnail: meta.thumbnail || null };
+/** What a YouTube video is called and how long it runs, without opening the video itself. */
+async function describeYouTube(url) {
+  try {
+    const res = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const { title, author_name: author, thumbnail_url: thumbnail } = await res.json();
+    const id = url.slice(-11);
+    const r = await run(["--flat-playlist", "-j", "--socket-timeout", "15", `ytsearch10:${title} ${author}`], 25000);
+    const line = r.stdout.split("\n").find((l) => l.startsWith("{") && l.includes(`"${id}"`));
+    const duration = line ? JSON.parse(line).duration : null;
+    if (!duration) return null; // without the length there is no telling two versions apart
+    const clean = title
+      .replace(/[([][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|remaster(?:ed)?|4k|hd|hq|mv|m\/v)\b[^)\]]*[)\]]/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const split = /^(.+?)\s+[-–—]\s+(.+)$/.exec(clean);
+    return {
+      full: title,
+      thumbnail,
+      song: { title: split ? split[2] : clean, artist: split ? split[1] : author.replace(/ - Topic$/, ""), duration, thumbnail },
+    };
+  } catch {
+    return null;
   }
-  const places = await findSong(link.search);
+}
+
+async function fromPlaces(places, song, dir, cookiesFile) {
   let error = null;
-  for (const place of places.slice(0, 3)) {
+  let refused = false;
+  for (const place of places) {
+    if (refused && place.site === "youtube") continue;
     try {
       const { filename, meta } = await fetchAudio(place, dir, cookiesFile);
       return {
-        title: nameOf(place.site, meta, link.search),
+        title: nameOf(place.site, meta, song),
         filename,
-        duration: meta.duration ?? link.search.duration,
-        thumbnail: link.search.thumbnail || meta.thumbnail || null,
+        duration: meta.duration ?? song.duration,
+        thumbnail: song.thumbnail || meta.thumbnail || null,
       };
     } catch (e) {
       error = e;
+      if (e.refused) refused = true;
     }
   }
   if (error) throw error;
-  throw new UserError(`Couldn't find "${link.search.title}" anywhere else. Try its YouTube or SoundCloud link.`, 404);
+  return null;
 }
 
-module.exports = { UserError, readLink, getTrack, findSong, score, UA };
+async function getTrack(link, dir, cookiesFile) {
+  if (link.search) {
+    const found = await fromPlaces(await findSong(link.search), link.search, dir, cookiesFile);
+    if (found) return found;
+    throw new UserError(`Couldn't find "${link.search.title}" anywhere else. Try its YouTube or SoundCloud link.`, 404);
+  }
+  try {
+    const { filename, meta } = await fetchAudio(link, dir, cookiesFile);
+    return { title: nameOf(link.site, meta), filename, duration: meta.duration ?? null, thumbnail: meta.thumbnail || null };
+  } catch (e) {
+    if (!e.refused || link.site !== "youtube") throw e;
+    // YouTube won't serve this one: the same recording is often on SoundCloud
+    const about = await describeYouTube(link.url);
+    if (!about) throw e;
+    // stricter than a Spotify match: a wrong version is worse than an honest "no"
+    const places = (await findSong(about.song, "soundcloud")).filter((p) => p.score >= 4);
+    const found = await fromPlaces(places, about.song, dir, cookiesFile).catch(() => null);
+    if (!found) throw e;
+    return { ...found, title: about.full, thumbnail: about.thumbnail || found.thumbnail };
+  }
+}
+
+module.exports = { UserError, readLink, getTrack, findSong, describeYouTube };
