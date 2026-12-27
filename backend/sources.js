@@ -31,8 +31,7 @@ const siteOf = (hostname) => Object.keys(HOSTS).find((k) => HOSTS[k].test(hostna
 function findLink(raw) {
   if (typeof raw !== "string") return null;
   const text = raw.trim().slice(0, 4000);
-  const spotifyUri = /spotify:(track|album|playlist):([A-Za-z0-9]{22})/.exec(text);
-  if (spotifyUri) return new URL(`https://open.spotify.com/${spotifyUri[1]}/${spotifyUri[2]}`);
+  if (/^spotify:/.test(text)) return new URL("https://open.spotify.com/");
   const candidates =
     text.match(/(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be|tiktok\.com|soundcloud\.com|soundcloud\.app\.goo\.gl|spotify\.com|spotify\.link|spotify\.app\.link)\/[^\s"'<>]*/gi) || [];
   for (const c of candidates) {
@@ -66,14 +65,14 @@ async function follow(url) {
 }
 
 /**
- * -> { site, url, key } for something yt-dlp can take as is, or
- *    { site, search, key } for a song that has to be found by name.
+ * -> { site, url, key }: a link yt-dlp can take as is.
  * `key` is the same for every way of writing the same link.
  */
 async function readLink(raw) {
   let url = findLink(raw);
-  if (!url) throw new UserError("That's not a YouTube, TikTok, SoundCloud or Spotify link.");
-  let site = siteOf(url.hostname);
+  if (!url) throw new UserError("That's not a TikTok, YouTube or SoundCloud link.");
+  const site = siteOf(url.hostname);
+  if (site === "spotify") throw new UserError("Spotify links don't work here. Paste one from TikTok, YouTube or SoundCloud.");
 
   if (site === "youtube") {
     const p = url.pathname;
@@ -97,15 +96,7 @@ async function readLink(raw) {
       const user = (/\/@([\w.-]+)\//.exec(url.pathname) || [])[1] || "_";
       return { site, url: `https://www.tiktok.com/@${user}/video/${id}`, key: `tt:${id}` };
     }
-    const sound = /\/music\/(.+)-(\d{8,})/.exec(decodeURIComponent(url.pathname));
-    if (sound) {
-      // a sound page has no audio to hand out, but a released song is named in the link
-      const name = sound[1].replace(/-+/g, " ").trim();
-      if (/[a-z0-9]/i.test(name) && !/^(original sound|sonido original|som original|son original|originalton|suono originale|оригинальный звук)/i.test(name)) {
-        return { site, search: { title: name, artist: "", duration: null, thumbnail: null }, key: `tts:${sound[2]}` };
-      }
-      throw new UserError("That's a TikTok sound page. Open any video with this sound and paste that link.");
-    }
+    if (/\/music\//.test(url.pathname)) throw new UserError("That's a TikTok sound page. Open any video with this sound and paste that link.");
     throw new UserError("That TikTok link doesn't point to a post. It may have been deleted.");
   }
 
@@ -117,32 +108,6 @@ async function readLink(raw) {
     // a third part is the secret token of a private share link
     const clean = `https://soundcloud.com/${parts.slice(0, 3).join("/")}`;
     return { site, url: clean, key: `sc:${parts.slice(0, 3).join("/").toLowerCase()}` };
-  }
-
-  if (!/^open\./i.test(url.hostname)) url = await follow(url);
-  const m = /\/(track|album|playlist|artist|episode)\/([A-Za-z0-9]{22})/.exec(url.pathname);
-  if (!m) throw new UserError("That Spotify link doesn't point to a song.");
-  if (m[1] !== "track") throw new UserError("Only single Spotify songs work. Open a song and copy its link.");
-  return { site: "spotify", search: await spotifySong(m[2]), key: `sp:${m[2]}` };
-}
-
-/** Name, artist, length and cover from Spotify's public embed player. Its audio is never touched. */
-async function spotifySong(id) {
-  try {
-    const res = await fetch(`https://open.spotify.com/embed/track/${id}`, { signal: AbortSignal.timeout(10000), headers: { "User-Agent": UA } });
-    const html = await res.text();
-    const json = /<script id="__NEXT_DATA__"[^>]*>(.*?)<\/script>/s.exec(html);
-    const e = JSON.parse(json[1]).props.pageProps.state.data.entity;
-    const images = (e.visualIdentity?.image || []).slice().sort((a, b) => (b.maxWidth || 0) - (a.maxWidth || 0));
-    return {
-      title: e.name || e.title,
-      artist: (e.artists || []).map((a) => a.name).join(", "),
-      duration: e.duration ? e.duration / 1000 : null,
-      thumbnail: images[0]?.url || null,
-    };
-  } catch (err) {
-    console.error(`spotify lookup failed for ${id}: ${err.message}`);
-    throw new UserError("Couldn't read that song from Spotify. Try again in a minute.", 502);
   }
 }
 
@@ -201,7 +166,7 @@ function score(song, hit) {
 }
 
 /** Places to get a song from when all we have is its name, best match first. */
-async function findSong(song, only) {
+async function findSong(song) {
   const q = `${song.artist} ${song.title}`.trim();
   const search = async (prefix) => {
     const r = await run(["--flat-playlist", "-j", "--socket-timeout", "15", `${prefix}8:${q}`], 25000);
@@ -220,8 +185,7 @@ async function findSong(song, only) {
       .sort((a, b) => b.score - a.score)
       .slice(0, 3);
   };
-  const [yt, sc] = await Promise.all([only === "soundcloud" ? [] : search("ytsearch"), search("scsearch")]);
-  return [...yt, ...sc].sort((a, b) => b.score - a.score);
+  return search("scsearch");
 }
 
 // The ways to ask each site, in order. For YouTube that is the account in
@@ -248,7 +212,7 @@ const FINAL = [
   [/DRM/i, "That track is copy protected and can't be added."],
 ];
 const SOFT = [
-  [/not a bot|LOGIN_REQUIRED|HTTP Error 429|Too Many Requests/i, "YouTube won't hand this one over right now. Try the same song from SoundCloud, Spotify or TikTok."],
+  [/not a bot|LOGIN_REQUIRED|HTTP Error 429|Too Many Requests/i, "YouTube won't hand this one over right now. Try the same song from SoundCloud or TikTok."],
   [/confirm your age|age.restricted|inappropriate for some/i, "That video is age restricted."],
   [/\[TikTok\].*IP address is blocked/i, "That TikTok is deleted, private or blocked in some countries."],
   [/IP address is blocked|not available in your (?:country|region)|geo.?restrict/i, "That video isn't available in the server's region."],
@@ -408,11 +372,6 @@ async function fromPlaces(places, song, dir, cookiesFile) {
 }
 
 async function getTrack(link, dir, cookiesFile) {
-  if (link.search) {
-    const found = await fromPlaces(await findSong(link.search), link.search, dir, cookiesFile);
-    if (found) return found;
-    throw new UserError(`Couldn't find "${link.search.title}" anywhere else. Try its YouTube or SoundCloud link.`, 404);
-  }
   try {
     const { filename, meta } = await fetchAudio(link, dir, cookiesFile);
     return { title: nameOf(link.site, meta), filename, duration: meta.duration ?? null, thumbnail: meta.thumbnail || null };
@@ -421,8 +380,8 @@ async function getTrack(link, dir, cookiesFile) {
     // YouTube won't serve this one: the same recording is often on SoundCloud
     const about = await describeYouTube(link.url);
     if (!about) throw e;
-    // stricter than a Spotify match: a wrong version is worse than an honest "no"
-    const places = (await findSong(about.song, "soundcloud")).filter((p) => p.score >= 4);
+    // a wrong version is worse than an honest "no"
+    const places = (await findSong(about.song)).filter((p) => p.score >= 4);
     const found = await fromPlaces(places, about.song, dir, cookiesFile).catch(() => null);
     if (!found) throw e;
     return { ...found, title: about.full, thumbnail: about.thumbnail || found.thumbnail };

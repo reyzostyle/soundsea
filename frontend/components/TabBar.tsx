@@ -1,27 +1,36 @@
 "use client";
 
-import { GlobeIcon, MusicIcon, ScissorsIcon, SettingsIcon } from "./Icons";
+import { FadersIcon, RecordIcon, WaveIcon } from "./Icons";
 
 const TABS = [
-  { id: "library", label: "Library", icon: MusicIcon },
-  { id: "discover", label: "Discover", icon: GlobeIcon },
-  { id: "studio", label: "Studio", icon: ScissorsIcon },
-  { id: "settings", label: "Settings", icon: SettingsIcon },
+  { id: "library", label: "Library", icon: RecordIcon },
+  { id: "studio", label: "Studio", icon: WaveIcon },
+  { id: "settings", label: "Settings", icon: FadersIcon },
 ];
 
-/** phones: the four places, under the thumb */
+/** phones: the three places, under the thumb */
 export default function TabBar({ view, onSelect }: { view: string; onSelect: (view: string) => void }) {
-  const active = TABS.some((t) => t.id === view) ? view : "library"; // playlists live in Library
+  const at = Math.max(0, TABS.findIndex((t) => t.id === view)); // playlists live in Library
   return (
-    <nav className="grid shrink-0 grid-cols-4 bg-app pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden">
-      {TABS.map(({ id, label, icon: Icon }) => (
+    <nav className="relative grid grid-cols-3 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden">
+      {/* one light that slides to where you are */}
+      <span
+        aria-hidden
+        className="absolute top-1 left-0 flex w-1/3 justify-center transition-transform duration-500 ease-[var(--spring)]"
+        style={{ transform: `translateX(${at * 100}%)` }}
+      >
+        <span className="h-8 w-16 rounded-full bg-accent-soft" />
+      </span>
+      {TABS.map(({ id, label, icon: Icon }, i) => (
         <button
           key={id}
           onClick={() => onSelect(id)}
-          aria-current={active === id ? "page" : undefined}
-          className={`flex flex-col items-center gap-1 py-1.5 text-[11px] font-medium ${active === id ? "text-ink" : "text-muted"}`}
+          aria-current={at === i ? "page" : undefined}
+          className={`relative flex flex-col items-center gap-1 pb-1.5 text-[11px] font-medium ${at === i ? "text-accent" : "text-muted"}`}
         >
-          <Icon className="h-6 w-6" />
+          <span className="flex h-8 items-center">
+            <Icon className="h-[22px] w-[22px]" />
+          </span>
           {label}
         </button>
       ))}

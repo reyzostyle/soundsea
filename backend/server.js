@@ -133,7 +133,7 @@ app.post("/api/thumbnail", async (req, res) => {
     const link = await readLink(req.body && req.body.url);
     const known = index[link.key]?.thumbnail;
     if (known && known.startsWith("data:")) return res.json({ thumbnail: known });
-    let src = link.search?.thumbnail || null;
+    let src = null;
     if (!src && link.site === "youtube") src = `https://i.ytimg.com/vi/${link.key.slice(3)}/hqdefault.jpg`;
     if (!src && link.url) {
       const { stdout } = await new Promise((resolve) => {

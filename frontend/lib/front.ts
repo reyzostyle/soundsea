@@ -1,14 +1,15 @@
 // Words and numbers of the front page that the server needs too (page data for search).
 
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://soundsea.vercel.app").replace(/\/+$/, "");
-export const TITLE = "SoundSea: play any YouTube, TikTok or SoundCloud link as music";
+export const SLOGAN = "The songs streaming doesn’t have.";
+export const TITLE = "SoundSea: play any TikTok, YouTube or SoundCloud link as music";
 export const DESCRIPTION =
-  "A music player for songs that only live in videos. Paste a YouTube, TikTok, SoundCloud or Spotify link, keep the song in your library, cut it, slow it down, and play it offline. Free.";
+  "A music player for songs that only live in videos. Paste a TikTok, YouTube or SoundCloud link, keep the song in your library, cut it, slow it down, and play it offline. Free.";
 
 export const FAQ = [
   {
     q: "Which links work?",
-    a: "YouTube, YouTube Music, Shorts, TikTok videos and photo posts, SoundCloud tracks and Spotify songs. A Spotify link is matched to the same song elsewhere, since Spotify itself is copy protected.",
+    a: "TikTok videos and photo posts, SoundCloud tracks, YouTube, YouTube Music and Shorts. YouTube turns some of them down.",
   },
   {
     q: "Does it play with the phone locked?",

@@ -20,8 +20,6 @@ import {
   cloudRemoveFromPlaylist,
   cloudRenamePlaylist,
   cloudReorderPlaylist,
-  cloudSetPublic,
-  PublicTrack,
   cloudUpdatePlaylistThumbnail,
   cloudUpsertTrack,
   fetchLibrary,
@@ -39,7 +37,6 @@ import StudioEditor, { EditOrder } from "@/components/StudioEditor";
 import TabBar from "@/components/TabBar";
 import PlaylistStrip from "@/components/PlaylistStrip";
 import { Job } from "@/components/JobRow";
-import Discover from "@/components/Discover";
 import NowPlaying from "@/components/NowPlaying";
 import { PageHeader } from "@/components/ui";
 import { ui } from "@/lib/ui";
@@ -554,7 +551,7 @@ function Home() {
       const el = e.target as HTMLElement | null;
       if (el && (["INPUT", "TEXTAREA"].includes(el.tagName) || el.isContentEditable)) return;
       const text = e.clipboardData?.getData("text") ?? "";
-      if (/(youtu|tiktok\.com|soundcloud|spotify)\S*/i.test(text)) handleDownload(text);
+      if (/(youtu|tiktok\.com|soundcloud|spotify\.com)\S*/i.test(text)) handleDownload(text);
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
@@ -709,41 +706,21 @@ function Home() {
   const playRef = useRef(playTrack);
   playRef.current = playTrack;
 
+  // how much of the screen the glass covers, so the last row of a list can clear it
+  const dockRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const dock = dockRef.current!;
+    const ro = new ResizeObserver(() => dock.parentElement!.style.setProperty("--dock", `${dock.offsetHeight}px`));
+    ro.observe(dock);
+    return () => ro.disconnect();
+  }, []);
+
   // short confirmation line above the player, gone after a few seconds
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNoticeState(null), notice.action ? 6000 : 3000);
     return () => clearTimeout(t);
   }, [notice]);
-
-  const setTrackPublic = async (trackId: string, isPublic: boolean) => {
-    if (!user) return;
-    setTracks((prev) => prev.map((t) => (t.id === trackId ? { ...t, isPublic } : t)));
-    try {
-      await cloudSetPublic(trackId, isPublic);
-      setNotice(isPublic ? "Published to Discover" : "Removed from Discover");
-    } catch {
-      setTracks((prev) => prev.map((t) => (t.id === trackId ? { ...t, isPublic: !isPublic } : t)));
-      setNotice("Couldn't change that right now");
-    }
-  };
-
-  // adding from Discover makes your own copy that points at the same audio file
-  const addFromDiscover = (p: PublicTrack) => {
-    const track: Track = {
-      id: crypto.randomUUID(),
-      title: p.title,
-      filename: p.filename,
-      duration: p.duration,
-      thumbnail: p.thumbnail,
-      addedAt: Date.now(),
-      sourceUrl: p.source_url,
-      savedFrom: p.id,
-    };
-    addTrack(track);
-    setNotice("Added to your library");
-  };
-
 
   return (
     <div className="relative flex h-dvh flex-col overflow-hidden">
@@ -761,27 +738,12 @@ function Home() {
         />
 
         <main className="flex min-w-0 flex-1 flex-col">
-          {view === "discover" ? (
-            <div
-              key="discover"
-              ref={scrollRef}
-              onScroll={rememberScroll}
-              className="anim-view flex-1 overflow-y-auto overscroll-contain px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] md:px-8 md:py-10"
-            >
-              <Discover
-                myTracks={tracks}
-                myUserId={user?.id ?? null}
-                onAdd={addFromDiscover}
-                onPreviewStart={() => audioRef.current?.pause()}
-                mainPlaying={isPlaying}
-              />
-            </div>
-          ) : view === "studio" ? (
+          {view === "studio" ? (
             <div
               key="studio"
               ref={scrollRef}
               onScroll={rememberScroll}
-              className="anim-view flex-1 overflow-y-auto overscroll-contain px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] md:px-8 md:py-10"
+              className="anim-view flex-1 overflow-y-auto overscroll-contain px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[calc(var(--dock,0px)+1.5rem)] md:px-8 md:pt-10"
             >
               <StudioPicker
                 tracks={tracks}
@@ -795,7 +757,7 @@ function Home() {
               key="settings"
               ref={scrollRef}
               onScroll={rememberScroll}
-              className="anim-view flex-1 overflow-y-auto overscroll-contain px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] md:px-8 md:py-10"
+              className="anim-view flex-1 overflow-y-auto overscroll-contain px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[calc(var(--dock,0px)+1.5rem)] md:px-8 md:pt-10"
             >
               <SettingsPanel playbackOpts={playbackOpts} onPlaybackOpts={setPlaybackOpts} offline={offline} />
             </div>
@@ -805,7 +767,7 @@ function Home() {
               key={viewPlaylist.id}
               ref={scrollRef}
               onScroll={rememberScroll}
-              className="anim-view flex-1 overflow-y-auto overscroll-contain px-4 pb-6 md:px-8"
+              className="anim-view flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(var(--dock,0px)+1.5rem)] md:px-8"
             >
               <div className={ui.page}>
               <PlaylistHeader
@@ -858,7 +820,7 @@ function Home() {
                 </div>
               </div>
 
-              <div ref={scrollRef} onScroll={rememberScroll} className="flex-1 overflow-y-auto overscroll-contain px-4 pb-6 md:px-8">
+              <div ref={scrollRef} onScroll={rememberScroll} className="flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(var(--dock,0px)+1.5rem)] md:px-8">
                 <div className={ui.page}>
                 {(playlists.length > 0 || tracks.length > 0) && (
                   <PlaylistStrip playlists={playlists} trackById={trackById} onOpen={setView} onCreate={createPlaylist} />
@@ -867,7 +829,7 @@ function Home() {
                   tracks={viewTracks}
                   jobs={jobs}
                   onDismissJob={(id) => setJobs((prev) => prev.filter((j) => j.id !== id))}
-                  emptyHint="Paste a link from YouTube, TikTok, SoundCloud or Spotify."
+                  emptyHint="Paste a link from YouTube, TikTok or SoundCloud."
                   emptyAction={authConfigured && authReady && !user ? { label: "Sign in to see your library", run: signInWithGoogle } : undefined}
                   currentId={currentId}
                   isPlaying={isPlaying}
@@ -879,7 +841,6 @@ function Home() {
                   onAddToPlaylist={addToPlaylist}
                   onEdit={setEditingTrackId}
                   onStudio={openInStudio}
-                  onSetPublic={user ? setTrackPublic : undefined}
                   onRemove={(trackId) => deleteTrack(trackId)}
                 />
                 </div>
@@ -890,46 +851,51 @@ function Home() {
       </div>
       </div>
 
-      {notice && (
-        <div className="pointer-events-none relative z-20 flex justify-center">
-          <div className="anim-pop pointer-events-auto absolute bottom-3 flex h-11 items-center gap-3 rounded-full bg-ink px-5 text-sm font-medium whitespace-nowrap text-app shadow-lg">
-            {notice.text}
-            {notice.action && (
-              <button
-                onClick={() => {
-                  notice.action!.run();
-                  setNoticeState(null);
-                }}
-                className="font-semibold underline underline-offset-4"
-              >
-                {notice.action.label}
-              </button>
-            )}
+      {/* one sheet of glass at the bottom; the lists scroll behind it */}
+      <div ref={dockRef} className="pointer-events-none absolute inset-x-0 bottom-0 z-20 md:px-4 md:pb-4">
+        {notice && (
+          <div className="absolute inset-x-0 bottom-full mb-3 flex justify-center">
+            <div className="anim-notice glass pointer-events-auto flex h-11 items-center gap-3 rounded-full px-5 text-sm font-medium whitespace-nowrap text-ink">
+              {notice.text}
+              {notice.action && (
+                <button
+                  onClick={() => {
+                    notice.action!.run();
+                    setNoticeState(null);
+                  }}
+                  className="font-semibold text-accent"
+                >
+                  {notice.action.label}
+                </button>
+              )}
+            </div>
           </div>
+        )}
+        <div
+          className={`glass pointer-events-auto relative mx-auto max-w-5xl overflow-hidden rounded-t-[26px] md:rounded-[26px] ${currentTrack ? "" : "md:hidden"}`}
+        >
+          {currentTrack && (
+            <PlayerBar
+              track={currentTrack}
+              isPlaying={isPlaying}
+              position={position}
+              duration={duration}
+              repeat={repeat}
+              shuffle={shuffle}
+              volume={volume}
+              onTogglePlay={togglePlay}
+              onPrev={goPrev}
+              onNext={() => goNext(false)}
+              onSeek={handleSeek}
+              onCycleRepeat={cycleRepeat}
+              onToggleShuffle={() => setShuffle((s) => !s)}
+              onVolume={setVolume}
+              onExpand={() => setNowPlayingOpen(true)}
+            />
+          )}
+          <TabBar view={view} onSelect={setView} />
         </div>
-      )}
-
-      {currentTrack && (
-      <PlayerBar
-        track={currentTrack}
-        isPlaying={isPlaying}
-        position={position}
-        duration={duration}
-        repeat={repeat}
-        shuffle={shuffle}
-        volume={volume}
-        onTogglePlay={togglePlay}
-        onPrev={goPrev}
-        onNext={() => goNext(false)}
-        onSeek={handleSeek}
-        onCycleRepeat={cycleRepeat}
-        onToggleShuffle={() => setShuffle((s) => !s)}
-        onVolume={setVolume}
-        onExpand={() => currentTrack && setNowPlayingOpen(true)}
-      />
-      )}
-
-      <TabBar view={view} onSelect={setView} />
+      </div>
 
       {nowPlayingOpen && currentTrack && (
         <NowPlaying

@@ -46,24 +46,27 @@ export function Segmented<T extends string>({
   value,
   options,
   onChange,
+  wide,
 }: {
+  /** fill the row instead of hugging the words */
+  wide?: boolean;
   value: T;
   options: { value: T; label: string; icon?: React.ReactNode }[];
   onChange: (v: T) => void;
 }) {
   const i = Math.max(0, options.findIndex((o) => o.value === value));
   return (
-    <div className="relative flex w-fit rounded-full border border-line bg-panel p-1">
+    <div className={`relative flex rounded-full bg-ink/8 p-1 ${wide ? "w-full" : "w-fit"}`}>
       <span
-        className="absolute inset-y-1 left-1 rounded-full bg-elevated transition-transform duration-300 ease-out"
+        className="absolute inset-y-1 left-1 rounded-full bg-accent-soft transition-transform duration-500 ease-[var(--spring)]"
         style={{ width: `calc((100% - 0.5rem) / ${options.length})`, transform: `translateX(${i * 100}%)` }}
       />
       {options.map((o) => (
         <button
           key={o.value}
           onClick={() => onChange(o.value)}
-          className={`relative z-10 flex w-24 items-center justify-center gap-1.5 rounded-full py-1.5 text-sm font-medium transition-colors ${
-            o.value === value ? "text-ink" : "text-muted hover:text-ink"
+          className={`relative z-10 flex items-center justify-center gap-1.5 rounded-full text-sm font-medium ${wide ? "h-11 flex-1" : "w-24 py-1.5"} ${
+            o.value === value ? "text-accent" : "text-muted hover:text-ink"
           }`}
         >
           {o.icon}
@@ -71,21 +74,6 @@ export function Segmented<T extends string>({
         </button>
       ))}
     </div>
-  );
-}
-
-export function Chip({ on, disabled, onClick, children }: { on: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      aria-pressed={on}
-      className={`inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-sm font-medium disabled:opacity-40 ${
-        on ? "bg-ink text-app" : "bg-ink/8 text-ink hover:bg-ink/14"
-      }`}
-    >
-      {children}
-    </button>
   );
 }
 
@@ -97,10 +85,10 @@ export function Switch({ on, onChange, label }: { on: boolean; onChange: (on: bo
       aria-checked={on}
       aria-label={label}
       onClick={() => onChange(!on)}
-      className={`relative h-7 w-12 shrink-0 rounded-full ${on ? "bg-ink" : "bg-ink/15"}`}
+      className={`relative h-7 w-12 shrink-0 rounded-full ${on ? "bg-accent" : "bg-ink/15"}`}
     >
       <span
-        className={`absolute top-0.5 left-0.5 h-6 w-6 rounded-full shadow transition-transform duration-200 ${on ? "translate-x-5 bg-app" : "bg-white"}`}
+        className={`absolute top-0.5 left-0.5 h-6 w-6 rounded-full shadow transition-transform duration-200 ${on ? "translate-x-5 bg-white" : "bg-white"}`}
       />
     </button>
   );

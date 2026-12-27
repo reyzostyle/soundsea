@@ -1,6 +1,5 @@
-// One icon set, one set of rules: a 24 grid, 1.6 stroke, round caps and joins, and
-// no filled shapes except the transport controls, which read better solid at small
-// sizes. Everything is drawn on the same optical weight so a row of icons looks like
+// One icon set, one set of rules: a 24 grid, 2 px stroke, round caps and joins, and
+// solid shapes for the transport and the main places, which read better at small sizes. Everything is drawn on the same optical weight so a row of icons looks like
 // a row of icons and not a collection.
 
 type IconProps = { className?: string };
@@ -11,7 +10,7 @@ function Icon({ className = "h-5 w-5", children }: IconProps & { children: React
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.6}
+      strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
@@ -150,14 +149,6 @@ export function MusicIcon({ className }: IconProps) {
   );
 }
 
-export function WaveIcon({ className }: IconProps) {
-  return (
-    <Icon className={className}>
-      <path d="M4 11v2M8 8v8M12 5v14M16 8v8M20 11v2" />
-    </Icon>
-  );
-}
-
 export function DownloadIcon({ className }: IconProps) {
   return (
     <Icon className={className}>
@@ -195,16 +186,6 @@ export function LogOutIcon({ className }: IconProps) {
       <path d="M14 4.5h3.5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H14" />
       <path d="M10 8 6 12l4 4" />
       <path d="M6 12h8" />
-    </Icon>
-  );
-}
-
-export function SettingsIcon({ className }: IconProps) {
-  // a cog, not a sun: the theme toggle already owns rays around a circle
-  return (
-    <Icon className={className}>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M19.1 14.2a1.4 1.4 0 0 0 .3 1.5l.1.1a1.7 1.7 0 1 1-2.4 2.4l-.1-.1a1.4 1.4 0 0 0-2.4 1v.3a1.7 1.7 0 0 1-3.4 0v-.2a1.4 1.4 0 0 0-2.4-1l-.1.1a1.7 1.7 0 1 1-2.4-2.4l.1-.1a1.4 1.4 0 0 0-1-2.4h-.3a1.7 1.7 0 0 1 0-3.4h.2a1.4 1.4 0 0 0 1-2.4l-.1-.1a1.7 1.7 0 1 1 2.4-2.4l.1.1a1.4 1.4 0 0 0 1.5.3h.1a1.4 1.4 0 0 0 .9-1.3v-.3a1.7 1.7 0 0 1 3.4 0v.2a1.4 1.4 0 0 0 2.4 1l.1-.1a1.7 1.7 0 1 1 2.4 2.4l-.1.1a1.4 1.4 0 0 0-.3 1.5v.1a1.4 1.4 0 0 0 1.3.9h.3a1.7 1.7 0 0 1 0 3.4h-.2a1.4 1.4 0 0 0-1.3.9Z" />
     </Icon>
   );
 }
@@ -349,16 +330,6 @@ export function SearchIcon({ className }: IconProps) {
   );
 }
 
-export function GlobeIcon({ className }: IconProps) {
-  return (
-    <Icon className={className}>
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M3.5 12h17" />
-      <path d="M12 3.5c2.2 2.3 3.4 5.3 3.4 8.5S14.2 18.2 12 20.5c-2.2-2.3-3.4-5.3-3.4-8.5S9.8 5.8 12 3.5Z" />
-    </Icon>
-  );
-}
-
 export function ArrowUpIcon({ className }: IconProps) {
   return (
     <Icon className={className}>
@@ -374,5 +345,81 @@ export function ScissorsIcon({ className }: IconProps) {
       <circle cx="6" cy="18" r="2.8" />
       <path d="M8.3 7.7 20 18M8.3 16.3 20 6" />
     </Icon>
+  );
+}
+
+// The three places, drawn from the gear: a record, a waveform, mixer faders.
+
+export function RecordIcon({ className }: IconProps) {
+  return (
+    <Solid className={className}>
+      <path
+        fillRule="evenodd"
+        d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 7.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6ZM12.9 4.7a1 1 0 0 1 1.2-.8 8.3 8.3 0 0 1 6 6 1 1 0 0 1-2 .4 6.3 6.3 0 0 0-4.4-4.4 1 1 0 0 1-.8-1.2Z"
+      />
+    </Solid>
+  );
+}
+
+export function WaveIcon({ className }: IconProps) {
+  return (
+    <Solid className={className}>
+      <rect x="1.8" y="9" width="3" height="6" rx="1.5" />
+      <rect x="6.2" y="5.5" width="3" height="13" rx="1.5" />
+      <rect x="10.5" y="2" width="3" height="20" rx="1.5" />
+      <rect x="14.8" y="6.5" width="3" height="11" rx="1.5" />
+      <rect x="19.2" y="9.5" width="3" height="5" rx="1.5" />
+    </Solid>
+  );
+}
+
+export function FadersIcon({ className }: IconProps) {
+  return (
+    <Solid className={className}>
+      <rect x="4" y="2.5" width="2" height="19" rx="1" />
+      <rect x="11" y="2.5" width="2" height="19" rx="1" />
+      <rect x="18" y="2.5" width="2" height="19" rx="1" />
+      <rect x="1.5" y="12.5" width="7" height="5" rx="2" />
+      <rect x="8.5" y="5.5" width="7" height="5" rx="2" />
+      <rect x="15.5" y="13.5" width="7" height="5" rx="2" />
+    </Solid>
+  );
+}
+
+export function ReverbIcon({ className }: IconProps) {
+  return (
+    <Icon className={className}>
+      <circle cx="5" cy="12" r="1.6" fill="currentColor" />
+      <path d="M10 8a6 6 0 0 1 0 8M14 5.2a10.500 10.500 0 0 1 0 13.600M18 2.800a14.500 14.500 0 0 1 0 18.400" />
+    </Icon>
+  );
+}
+
+export function BassIcon({ className }: IconProps) {
+  return (
+    <Icon className={className}>
+      <rect x="4" y="2.500" width="16" height="19" rx="3.500" />
+      <circle cx="12" cy="14" r="4" />
+      <path d="M12 6.500h.01" strokeWidth={2.800} />
+    </Icon>
+  );
+}
+
+export function FadeIcon({ className }: IconProps) {
+  return (
+    <Solid className={className}>
+      <path d="M2.600 18.500 8.200 6.200A2 2 0 0 1 10 5h4a2 2 0 0 1 1.800 1.200l5.600 12.300a1 1 0 0 1-.9 1.500h-17a1 1 0 0 1-.9-1.500Z" />
+    </Solid>
+  );
+}
+
+/** the mark: an S whose ends run out like waves */
+export const LOGO_PATH = "M56 19C50 19 48 12 36 12C24 12 17 16 17 23C17 34 47 30 47 41C47 48 40 52 28 52C16 52 14 45 8 45";
+
+export function LogoMark({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" strokeWidth={9} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d={LOGO_PATH} />
+    </svg>
   );
 }

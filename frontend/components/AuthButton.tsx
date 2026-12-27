@@ -49,7 +49,7 @@ export default function AuthButton() {
     <div>
       <button
         onClick={signInWithGoogle}
-        className={`w-full ${ui.btnPrimary}`}
+        className={`w-full ${ui.btnPrimary} !bg-ink !text-app hover:!opacity-90`}
       >
         <GoogleIcon className="h-4 w-4" />
         Continue with Google

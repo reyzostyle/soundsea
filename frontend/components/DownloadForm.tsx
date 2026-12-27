@@ -48,7 +48,7 @@ export default function DownloadForm({ onDownload }: { onDownload: (link: string
           }
         }}
         placeholder="Paste a link"
-        aria-label="YouTube, TikTok, SoundCloud or Spotify link"
+        aria-label="TikTok, YouTube or SoundCloud link"
         className="h-full min-w-0 flex-1 rounded-l-full bg-transparent pl-5 text-sm text-ink outline-none placeholder:text-muted"
       />
       {url.trim() ? (

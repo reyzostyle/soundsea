@@ -13,22 +13,10 @@ export type StudioSettings = {
   fadeOut: number;
 };
 
-export type PresetId = "original" | "spedup" | "slowed" | "reverb" | "bass";
-
-export const PRESETS: { id: PresetId; label: string; values: Pick<StudioSettings, "speed" | "bass" | "reverb"> }[] = [
-  { id: "original", label: "Original", values: { speed: 1, bass: 0, reverb: 0 } },
-  { id: "spedup", label: "Sped up", values: { speed: 1.25, bass: 0, reverb: 0 } },
-  { id: "slowed", label: "Slowed", values: { speed: 0.85, bass: 0, reverb: 0 } },
-  { id: "reverb", label: "Slowed + reverb", values: { speed: 0.8, bass: 0, reverb: 0.5 } },
-  { id: "bass", label: "Bass boosted", values: { speed: 1, bass: 10, reverb: 0 } },
-];
-
-export function activePreset(s: StudioSettings): PresetId | null {
-  const hit = PRESETS.find(
-    (p) => Math.abs(p.values.speed - s.speed) < 0.001 && p.values.bass === s.bass && Math.abs(p.values.reverb - s.reverb) < 0.001
-  );
-  return hit ? hit.id : null;
-}
+// the three stops of the speed switch
+export const SPEEDS = { slowed: 0.85, normal: 1, fast: 1.25 };
+export type SpeedName = keyof typeof SPEEDS;
+export const speedName = (speed: number): SpeedName => (speed < 0.995 ? "slowed" : speed > 1.005 ? "fast" : "normal");
 
 // "Song (sped up + bass boosted)" — what the saved copy is called
 export function editSuffix(s: StudioSettings): string {

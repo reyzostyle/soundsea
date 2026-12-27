@@ -10,11 +10,11 @@ import ConfirmDialog from "./ConfirmDialog";
 import { EmptyState, Equalizer } from "./ui";
 import JobRow, { Job } from "./JobRow";
 import { ui } from "@/lib/ui";
+import { useExit } from "@/lib/useExit";
 import {
   ChevronUpIcon,
   DownloadIcon,
   ExternalLinkIcon,
-  GlobeIcon,
   GripIcon,
   InfoIcon,
   MinusIcon,
@@ -46,8 +46,6 @@ type Props = {
   onAddToPlaylist: (playlistId: string, trackId: string) => void;
   onEdit: (trackId: string) => void;
   onStudio?: (trackId: string) => void;
-  /** signed in, library view: publish to / pull from the public library */
-  onSetPublic?: (trackId: string, isPublic: boolean) => void;
   onRemove: (trackId: string) => void;
   /** present in playlist view: enables drag-to-reorder via the grip handles */
   onReorder?: (ids: string[]) => void;
@@ -61,10 +59,9 @@ function TrackActionSheet({
   track,
   playlists,
   isPlaylistView,
-  onClose,
+  onClose: gone,
   onEdit,
   onStudio,
-  onSetPublic,
   onAddToPlaylist,
   onRemove,
 }: {
@@ -74,12 +71,12 @@ function TrackActionSheet({
   onClose: () => void;
   onEdit: () => void;
   onStudio?: () => void;
-  onSetPublic?: (isPublic: boolean) => void;
   onAddToPlaylist: (playlistId: string) => void;
   onRemove: () => void;
 }) {
   const [mode, setMode] = useState<"menu" | "add" | "details">("menu");
-  const row = "flex w-full items-center gap-3 rounded-md px-3 py-3 text-left text-sm text-ink hover:bg-elevated disabled:opacity-40";
+  const [leaving, onClose] = useExit(gone);
+  const row = "flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-medium text-ink hover:bg-ink/8 disabled:opacity-40";
   const backRow = (
     <button onClick={() => setMode("menu")} className={row + " text-muted"}>
       <ChevronUpIcon className="h-5 w-5 -rotate-90" /> Back
@@ -87,9 +84,9 @@ function TrackActionSheet({
   );
 
   return createPortal(
-    <div className="fixed inset-0 z-[70] flex flex-col justify-end sm:items-center sm:justify-center">
-      <div className="anim-fade absolute inset-0 bg-black/55" onClick={onClose} />
-      <div className="anim-sheet relative max-h-[80vh] w-full overflow-y-auto rounded-t-xl border border-line bg-panel p-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:m-4 sm:max-w-sm sm:rounded-xl">
+    <div data-leaving={leaving} className="fixed inset-0 z-[70] flex flex-col justify-end sm:items-center sm:justify-center">
+      <div className="anim-fade absolute inset-0 bg-black/45" onClick={() => onClose()} />
+      <div className="anim-sheet glass glass-thick relative max-h-[80vh] w-full overflow-y-auto rounded-t-[26px] p-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:m-4 sm:max-w-sm sm:rounded-[26px]">
         <div className="mx-auto mt-1 mb-2 h-1 w-9 rounded-full bg-line sm:hidden" />
 
         {/* track header */}
@@ -98,7 +95,7 @@ function TrackActionSheet({
             <TrackCover track={track} className="h-full w-full" />
           </div>
           <p className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{track.title}</p>
-          <button onClick={onClose} className="rounded-md p-1 text-muted hover:bg-elevated hover:text-ink" aria-label="Close">
+          <button onClick={() => onClose()} className="rounded-md p-1 text-muted hover:bg-elevated hover:text-ink" aria-label="Close">
             <XIcon className="h-5 w-5" />
           </button>
         </div>
@@ -154,11 +151,6 @@ function TrackActionSheet({
             <button onClick={() => { onEdit(); onClose(); }} className={row}>
               <PencilIcon className="h-5 w-5 text-muted" /> Name and cover
             </button>
-            {onSetPublic && !track.savedFrom && (
-              <button onClick={() => { onSetPublic(!track.isPublic); onClose(); }} className={row}>
-                <GlobeIcon className="h-5 w-5 text-muted" /> {track.isPublic ? "Remove from Discover" : "Publish to Discover"}
-              </button>
-            )}
             <button onClick={() => setMode("details")} className={row}>
               <InfoIcon className="h-5 w-5 text-muted" /> Details
             </button>
@@ -193,7 +185,6 @@ export default function TrackList({
   onAddToPlaylist,
   onEdit,
   onStudio,
-  onSetPublic,
   onRemove,
   onReorder,
 }: Props) {
@@ -317,11 +308,6 @@ export default function TrackList({
                   <p className="truncate text-sm font-medium text-ink">{t.title}</p>
                   <p className="flex items-center gap-1.5 text-xs text-muted tabular-nums">
                     {formatTime(t.duration)}
-                    {t.isPublic && (
-                      <span className="flex items-center gap-1" title="Published to Discover">
-                        · <GlobeIcon className="h-3 w-3" /> Public
-                      </span>
-                    )}
                   </p>
                 </div>
                 {onStudio && (
@@ -362,7 +348,6 @@ export default function TrackList({
           onClose={() => setMenuId(null)}
           onEdit={() => onEdit(menuTrack.id)}
           onStudio={onStudio ? () => onStudio(menuTrack.id) : undefined}
-          onSetPublic={onSetPublic ? (v) => onSetPublic(menuTrack.id, v) : undefined}
           onAddToPlaylist={(plId) => onAddToPlaylist(plId, menuTrack.id)}
           onRemove={() => (isPlaylistView ? onRemove(menuTrack.id) : setConfirmDelete(menuTrack))}
         />

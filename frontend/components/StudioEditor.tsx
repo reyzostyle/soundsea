@@ -5,16 +5,18 @@ import { createPortal } from "react-dom";
 import { Track } from "@/lib/types";
 import { audioUrl } from "@/lib/api";
 import { formatTenths } from "@/lib/format";
-import { PRESETS, StudioPreview, StudioSettings, activePreset, computePeaks, decodeTrack, editSuffix } from "@/lib/studio";
+import { SPEEDS, StudioPreview, StudioSettings, computePeaks, decodeTrack, editSuffix, speedName } from "@/lib/studio";
 import TrackCover from "./TrackCover";
 import ConfirmDialog from "./ConfirmDialog";
 import Slider from "./Slider";
 import Trimmer from "./Trimmer";
-import { ChevronDownIcon, PauseIcon, PlayIcon, XIcon } from "./Icons";
-import { Chip, Switch } from "./ui";
+import { BassIcon, FadeIcon, PauseIcon, PlayIcon, ReverbIcon, SlidersIcon, XIcon } from "./Icons";
+import { Segmented, Switch } from "./ui";
+import { useExit } from "@/lib/useExit";
 import { ui } from "@/lib/ui";
 
-const FADE = 2.5; // seconds, for the two fade buttons
+// what one tap on an effect gives; the sliders behind the faders button go further
+const TAP = { reverb: 0.5, bass: 10, fade: 2.5 };
 
 export type EditOrder = { track: Track; settings: StudioSettings; title: string; replace: boolean };
 
@@ -22,7 +24,7 @@ export type EditOrder = { track: Track; settings: StudioSettings; title: string;
 // hands the order over and closes at once; the rendering goes on in the library.
 export default function StudioEditor({
   track,
-  onClose,
+  onClose: gone,
   onSave,
   registerToggle,
   registerClose,
@@ -44,6 +46,7 @@ export default function StudioEditor({
   const [name, setName] = useState<string | null>(null);
   const [replace, setReplace] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [leaving, onClose] = useExit(gone);
   const preview = useRef<StudioPreview | null>(null);
   const head = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -164,7 +167,21 @@ export default function StudioEditor({
     onSave({ track, settings: s, title: (name ?? autoName).trim() || autoName, replace });
   };
 
-  const preset = s ? activePreset(s) : null;
+  // a fade can't be longer than half of what is kept
+  const fadeMax = s ? Math.min(10, (s.end - s.start) / s.speed / 2) : 0;
+  const effects = s && [
+    { label: "Reverb", icon: ReverbIcon, on: s.reverb > 0, tap: () => update({ reverb: s.reverb ? 0 : TAP.reverb }) },
+    { label: "Bass", icon: BassIcon, on: s.bass > 0, tap: () => update({ bass: s.bass ? 0 : TAP.bass }) },
+    {
+      label: "Fade",
+      icon: FadeIcon,
+      on: s.fadeIn > 0 || s.fadeOut > 0,
+      tap: () => {
+        const v = s.fadeIn || s.fadeOut ? 0 : Math.min(TAP.fade, fadeMax);
+        update({ fadeIn: v, fadeOut: v }, true);
+      },
+    },
+  ];
 
   return createPortal(
     <div
@@ -172,6 +189,7 @@ export default function StudioEditor({
       role="dialog"
       aria-modal="true"
       aria-label="Studio"
+      data-leaving={leaving}
       className="anim-sheet fixed inset-0 z-[70] flex touch-pan-y flex-col overflow-hidden overscroll-none bg-app"
     >
       {track.thumbnail && (
@@ -233,15 +251,23 @@ export default function StudioEditor({
                     <div className="h-full animate-pulse rounded-lg bg-ink/5" />
                   </div>
                 )}
-                <div className="mt-3 grid grid-cols-3 px-3 text-sm text-muted tabular-nums">
-                  <span>{s ? formatTenths(s.start) : ""}</span>
+                <div className="mt-3 grid grid-cols-3 items-center px-3 text-base sm:text-sm text-muted tabular-nums">
+                  <span>{s && <TimeField label="Start" value={s.start} onChange={(t) => trim(Math.min(Math.max(0, t), s.end - 0.5), s.end)} />}</span>
                   <span className="text-center font-medium text-ink">{s ? formatTenths((s.end - s.start) / s.speed) : ""}</span>
-                  <span className="text-right">{s ? formatTenths(s.end) : ""}</span>
+                  <span className="text-right">{s && <TimeField label="End" right value={s.end} onChange={(t) => trim(s.start, Math.max(Math.min(length, t), s.start + 0.5))} />}</span>
                 </div>
               </div>
 
               <div className="grid grid-cols-3 items-center px-6">
-                <span />
+                <button
+                  onClick={() => setTuning((v) => !v)}
+                  disabled={!s}
+                  aria-label="Fine-tune"
+                  aria-expanded={tuning}
+                  className={`flex h-11 w-11 items-center justify-center rounded-full ${tuning ? "bg-accent-soft text-accent" : "text-muted hover:text-ink"}`}
+                >
+                  <SlidersIcon className="h-6 w-6" />
+                </button>
                 <button
                   onClick={toggle}
                   disabled={!s}
@@ -267,40 +293,45 @@ export default function StudioEditor({
                 )}
               </div>
 
-              <div className="flex flex-col gap-3 px-4">
-                <div className="flex flex-wrap justify-center gap-2">
-                  {PRESETS.map((p) => (
-                    <Chip key={p.id} on={preset === p.id} disabled={!s} onClick={() => update(p.values)}>
-                      {p.label}
-                    </Chip>
-                  ))}
-                </div>
-                <div className="flex flex-wrap justify-center gap-2">
-                  <Chip on={!!s?.fadeIn} disabled={!s} onClick={() => s && update({ fadeIn: s.fadeIn ? 0 : Math.min(FADE, (s.end - s.start) / s.speed / 2) }, true)}>
-                    Fade in
-                  </Chip>
-                  <Chip on={!!s?.fadeOut} disabled={!s} onClick={() => s && update({ fadeOut: s.fadeOut ? 0 : Math.min(FADE, (s.end - s.start) / s.speed / 2) }, true)}>
-                    Fade out
-                  </Chip>
-                  <Chip on={tuning} disabled={!s} onClick={() => setTuning((v) => !v)}>
-                    Fine-tune
-                    <ChevronDownIcon className={`h-4 w-4 transition-transform ${tuning ? "rotate-180" : ""}`} />
-                  </Chip>
-                </div>
-              </div>
-
-              {tuning && s && (
-                <div className="anim-view mx-4 grid gap-5 rounded-2xl bg-ink/5 p-5 sm:grid-cols-3">
+              {tuning && s ? (
+                <div key="tune" className="anim-view mx-4 grid gap-x-8 gap-y-5 rounded-[26px] bg-ink/6 p-5 sm:grid-cols-2">
                   <Slider label="Speed" value={s.speed} min={0.5} max={1.5} step={0.01} display={`${s.speed.toFixed(2)}×`} onChange={(v) => update({ speed: v })} />
-                  <Slider label="Bass" value={s.bass} min={0} max={15} step={0.5} display={s.bass ? `+${s.bass} dB` : "Off"} onChange={(v) => update({ bass: v })} />
                   <Slider label="Reverb" value={s.reverb} min={0} max={1} step={0.01} display={s.reverb ? `${Math.round(s.reverb * 100)}%` : "Off"} onChange={(v) => update({ reverb: v })} />
+                  <Slider label="Bass" value={s.bass} min={0} max={15} step={0.5} display={s.bass ? `+${s.bass} dB` : "Off"} onChange={(v) => update({ bass: v })} />
+                  <Slider label="Fade in" value={s.fadeIn} min={0} max={fadeMax} step={0.1} display={s.fadeIn ? `${s.fadeIn.toFixed(1)} s` : "Off"} onChange={(v) => update({ fadeIn: v }, true)} />
+                  <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium text-ink">
+                    Replace the original
+                    <Switch on={replace} onChange={setReplace} label="Replace the original" />
+                  </label>
+                  <Slider label="Fade out" value={s.fadeOut} min={0} max={fadeMax} step={0.1} display={s.fadeOut ? `${s.fadeOut.toFixed(1)} s` : "Off"} onChange={(v) => update({ fadeOut: v }, true)} />
+                </div>
+              ) : (
+                <div key="taps" className={`anim-view mx-auto w-full max-w-md px-4 ${s ? "" : "pointer-events-none opacity-40"}`}>
+                  <Segmented
+                    wide
+                    value={s ? speedName(s.speed) : "normal"}
+                    onChange={(v) => update({ speed: SPEEDS[v] })}
+                    options={[
+                      { value: "slowed", label: "Slowed" },
+                      { value: "normal", label: "Normal" },
+                      { value: "fast", label: "Sped up" },
+                    ]}
+                  />
+                  <div className="mt-4 grid h-16 grid-cols-3">
+                    {effects?.map(({ label, icon: Icon, on, tap }) => (
+                      <button
+                        key={label}
+                        onClick={tap}
+                        aria-pressed={on}
+                        className={`flex flex-col items-center justify-center gap-1.5 text-xs font-medium ${on ? "text-accent" : "text-muted hover:text-ink"}`}
+                      >
+                        <Icon className="h-6 w-6" />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
-
-              <label className="mx-auto flex cursor-pointer items-center gap-3 text-sm text-muted">
-                Replace the original
-                <Switch on={replace} onChange={setReplace} label="Replace the original" />
-              </label>
             </>
           )}
         </div>
@@ -317,5 +348,30 @@ export default function StudioEditor({
       )}
     </div>,
     document.body
+  );
+}
+
+/** a time you can also type: 1:23.4 or 83.4 */
+function TimeField({ label, value, right, onChange }: { label: string; value: number; right?: boolean; onChange: (t: number) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const done = () => {
+    const m = /^\s*(?:(\d+):)?(\d+(?:[.,]\d+)?)\s*$/.exec(text ?? "");
+    if (m) onChange(Number(m[1] ?? 0) * 60 + Number(m[2].replace(",", ".")));
+    setText(null);
+  };
+  return (
+    <input
+      value={text ?? formatTenths(value)}
+      inputMode="decimal"
+      aria-label={label}
+      onFocus={(e) => {
+        setText(formatTenths(value));
+        requestAnimationFrame(() => e.target.select());
+      }}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={done}
+      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      className={`-mx-2 w-20 rounded-lg bg-transparent px-2 py-1 outline-none hover:bg-ink/6 focus:bg-ink/10 focus:text-ink ${right ? "text-right" : ""}`}
+    />
   );
 }

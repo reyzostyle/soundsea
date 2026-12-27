@@ -3,6 +3,8 @@
 import { useRef, useState } from "react";
 import { Track } from "@/lib/types";
 import { downscaleToDataUrl } from "@/lib/image";
+import { useExit } from "@/lib/useExit";
+import { ui } from "@/lib/ui";
 import { MusicIcon, PencilIcon, XIcon } from "./Icons";
 
 type Props = {
@@ -11,7 +13,8 @@ type Props = {
   onSave: (changes: { title: string; thumbnail: string | null }) => void;
 };
 
-export default function TrackEditModal({ track, onClose, onSave }: Props) {
+export default function TrackEditModal({ track, onClose: gone, onSave }: Props) {
+  const [leaving, onClose] = useExit(gone);
   const [title, setTitle] = useState(track.title);
   const [thumbnail, setThumbnail] = useState<string | null>(track.thumbnail);
   const [error, setError] = useState<string | null>(null);
@@ -34,9 +37,9 @@ export default function TrackEditModal({ track, onClose, onSave }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      <div className="anim-fade absolute inset-0 bg-black/60" onClick={onClose} />
-      <div className="anim-pop relative w-full max-w-sm rounded-xl border border-line bg-panel p-5 shadow-xl">
+    <div data-leaving={leaving} className="fixed inset-0 z-[60] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+      <div className="anim-fade absolute inset-0 bg-black/45" onClick={onClose} />
+      <div className="anim-pop relative w-full max-w-sm glass glass-thick rounded-[26px] p-5">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold text-ink">Edit track</h2>
           <button onClick={onClose} className="rounded-md p-1 text-muted hover:bg-elevated hover:text-ink" aria-label="Close">
@@ -79,7 +82,7 @@ export default function TrackEditModal({ track, onClose, onSave }: Props) {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               rows={4}
-              className="w-full resize-none rounded-md border border-line bg-app px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+              className="w-full resize-none rounded-xl bg-ink/8 px-3 py-2 text-sm text-ink outline-none focus:border-accent"
             />
           </div>
         </div>
@@ -87,12 +90,12 @@ export default function TrackEditModal({ track, onClose, onSave }: Props) {
         {error && <p className="mt-3 text-sm text-red-500">{error}</p>}
 
         <div className="mt-5 flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-md px-3 py-2 text-sm text-muted hover:text-ink">
+          <button onClick={onClose} className={ui.btnSecondary}>
             Cancel
           </button>
           <button
             onClick={save}
-            className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover"
+            className={ui.btnPrimary}
           >
             Save
           </button>
